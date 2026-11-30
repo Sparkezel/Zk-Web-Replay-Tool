@@ -66,7 +66,11 @@ function makeCx() {
       }
     }
   };
-  return new Proxy({ globalAlpha: 1, lineWidth: 1, setLineDash: nul, strokeStyle: "", fillStyle: "" }, {
+  return new Proxy({ globalAlpha: 1, lineWidth: 1, setLineDash: nul, strokeStyle: "", fillStyle: "",
+    /* TextMetrics stub: the per-type silo stock label measures its
+       numbers and " + " joins to center them; browsers return a real
+       TextMetrics object, so the estimate only needs to be finite */
+    measureText: (s) => ({ width: String(s).length * 7 }) }, {
     get(t, p) {
       if (p in t) return t[p];
       return guard(String(p));

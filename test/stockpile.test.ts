@@ -228,4 +228,11 @@ test("silo kill attribution: warhead blast kills and Inferno burn-outs credit th
   assert.equal(silo.killsMetal, 600, "both victims' 300-metal build costs credit the silo");
   assert.equal(model.units.find((u) => u.id === 91)!.kills, 0, "the warhead unit itself carries no kills");
   assert.equal(model.units.find((u) => u.id === 91)!.killsMetal, 0, "the warhead unit carries no kill metal either");
+  // time-aware kill log: kills accumulated to a playback moment
+  const kl = silo.killLog!;
+  assert.ok(Math.abs(kl.t[0] - 32) < 0.01, "the blast kill is logged at the impact (frame 960)");
+  assert.ok(Math.abs(kl.t[1] - 1300 / 30) < 0.01, "the burn-out kill is logged at the burn (frame 1300)");
+  assert.deepEqual(kl.pre, [300, 600], "the metal prefix accumulates the victims' costs");
+  assert.equal(model.units.find((u) => u.id === 91)!.killLog, undefined,
+    "an owned warhead carries no kill log - its events moved to the silo");
 });

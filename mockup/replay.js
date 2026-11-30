@@ -837,12 +837,19 @@
     /* kill metal: the victim's build cost, credited to its killer alongside
        the kill count (a kill feed's value, not just its tally) */
     const killsMetalByUnit = new Map();
+    /* per-killer kill events (time + victim metal): the page shows kills
+       accumulated TO THE CURRENT PLAYBACK TIME, not whole-game totals,
+       so the raw events ride along; silo transfer + burn attribution
+       fold into these lists before the model is finalized */
+    const killEventsByUnit = new Map();
     for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
       if (r.kind !== "death" || r.int1 < 0) continue;
       const vd = defByUnit.get(r.unitID);
       const vi = vd !== undefined ? udef.get(vd) : null;
       const cost = vi && vi.metalCost > 0 ? vi.metalCost : 0;
       if (cost) killsMetalByUnit.set(r.int1, (killsMetalByUnit.get(r.int1) ?? 0) + cost);
+      if (!killEventsByUnit.has(r.int1)) killEventsByUnit.set(r.int1, []);
+      killEventsByUnit.get(r.int1).push([toSec(r.frame), cost]);
     }
 
     /* ZK morphs destroy the old unit and spawn its target at the same spot
@@ -1395,6 +1402,13 @@
       if (k > 0) siloExtraKills.set(sUid, (siloExtraKills.get(sUid) ?? 0) + k);
       const km = killsMetalByUnit.get(mUid) ?? 0;
       if (km > 0) siloExtraKillMetal.set(sUid, (siloExtraKillMetal.get(sUid) ?? 0) + km);
+      /* the time-aware kill log transfers the same way: the warhead's
+         kill events fold into its silo's list */
+      const ev = killEventsByUnit.get(mUid);
+      if (ev) {
+        if (!killEventsByUnit.has(sUid)) killEventsByUnit.set(sUid, []);
+        for (const e of ev) killEventsByUnit.get(sUid).push(e);
+      }
     }
     const unitKills = (unitID) =>
       siloOfMissile.has(unitID) ? 0
@@ -2019,11 +2033,31 @@
             if (owner) {
               owner.kills = (owner.kills ?? 0) + 1;
               if (v.metalCost > 0) owner.killsMetal = (owner.killsMetal ?? 0) + v.metalCost;
+              /* the burn kill rides the owner's time-aware log too */
+              if (!killEventsByUnit.has(owner.id)) killEventsByUnit.set(owner.id, []);
+              killEventsByUnit.get(owner.id).push([dt, v.metalCost > 0 ? v.metalCost : 0]);
             }
             break;
           }
         }
       }
+    }
+
+    /* ---- time-aware kill logs: kills accumulated TO a moment ----
+       The info box shows the kill count and metal value as of the
+       current playback time, so each unit carries its kill events as a
+       time-sorted array with a metal prefix sum (the page binary-
+       searches). Owned warheads carry no log - their events folded into
+       the silo's list - and units without kills carry null */
+    for (const u of units) {
+      if (siloOfMissile.has(u.id)) continue;
+      const ev = killEventsByUnit.get(u.id);
+      if (!ev || !ev.length) continue;
+      ev.sort((a, b) => a[0] - b[0]);
+      const t = [], pre = [];
+      let acc = 0;
+      for (const e of ev) { acc += e[1]; t.push(e[0]); pre.push(acc); }
+      u.killLog = { t, pre };
     }
 
     /* ---- launch news: every tracked strategic flight is a launch ----

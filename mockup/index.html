@@ -498,6 +498,9 @@ function buildArtifactModel(artifact){
       cls:u.cls||"combat",def:u.def,
       /* the info box reads these straight off the selected view unit */
       name:u.name,team:u.team,kills:u.kills||0,killsMetal:u.killsMetal||0,
+      /* time-aware kill log {t:[], pre:[]}: kills accumulated to the
+         current playback moment (binary-searched by the info box) */
+      killLog:u.killLog||null,
       /* parked-missile list: the per-type stock label (stockTypesAt/
          stockNameAt) reads it; without it the label falls back to the
          plain white engine count */
@@ -522,6 +525,18 @@ function buildArtifactModel(artifact){
   /* attacker id -> view unit, for the target-arrow layer */
   var unitById={};
   units.forEach(function(u){unitById[u.id]=u;});
+  /* silos (missile silos and Trinities) are strategic landmarks: their
+     icon and stock text render ABOVE every other unit. The unit draw
+     pass iterates this array in order, so stockpilers move to its end
+     (stable) - their inline stock label then paints last, on the same
+     layer as the icon itself */
+  units=(function(){
+    var plain=[],silo=[];
+    for(var i=0;i<units.length;i++){
+      (units[i].stock||units[i].stockUnits?silo:plain).push(units[i]);
+    }
+    return silo.length?plain.concat(silo):units;
+  })();
   var projectiles=m.projectiles.map(function(p){
     var ip={t:p.path.t[p.path.n-1],x:p.path.x[p.path.n-1],z:p.path.z[p.path.n-1]};
     /* strike estimate: with a RECORDED target, impact time = last sample
@@ -1575,11 +1590,20 @@ function draw(model,tm){profSeg("backdrop");
       cx.fillStyle="#9aa0a6";
       cx.fillText(String(costVal),bx+62*DPR,by+26*DPR);
       cx.fillStyle="#ff4d4d";
-      /* kills + the metal value of what was killed (victims' build costs) */
-      var killTxt="Kills: "+(SEL.kills||0)+((SEL.kills||0)>0&&SEL.killsMetal>0?
-        " ("+(SEL.killsMetal>=1000?(Math.round(SEL.killsMetal/100)/10)+"k":SEL.killsMetal)+")":"");
+      /* kills + the metal value killed, accumulated TO THE CURRENT
+         PLAYBACK MOMENT: the kill log is a time-sorted event array with
+         a metal prefix sum, binary-searched here; whole-game totals
+         only when the model carries no log */
+      var kn=SEL.kills||0,km=SEL.killsMetal||0;
+      if(SEL.killLog&&SEL.killLog.t.length){
+        var kl=SEL.killLog,klo=0,khi=kl.t.length;
+        while(klo<khi){var kmid=(klo+khi)>>1;if(kl.t[kmid]<=t)klo=kmid+1;else khi=kmid;}
+        kn=klo;km=klo>0?kl.pre[klo-1]:0;
+      }
+      var killTxt="Kills: "+kn+(kn>0&&km>0?
+        " ("+(km>=1000?(Math.round(km/100)/10)+"k":km)+")":"");
       cx.fillText(killTxt,bx+46*DPR,by+44*DPR);
-      if(SEL.kills>=5){
+      if(kn>=5){
         cx.fillStyle="#ffd21f";
         cx.fillText("Veteran",bx+46*DPR+cx.measureText(killTxt).width+12*DPR,by+44*DPR);
       }
