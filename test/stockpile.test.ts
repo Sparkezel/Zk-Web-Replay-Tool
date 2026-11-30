@@ -105,21 +105,22 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
   const { ingestLine } = require("../dist/daemon/events.js");
   ingestLine(snap, 'ZKR {"t":"stk","p":[[80,120,1]]}');
   ingestLine(snap, 'ZKR {"t":"stk","p":[[80,600,2]]}');
-  // missile A (Eos): parked 1200 el from the silo at frame 300, launched at 900
+  // missile A (Eos): parked 25 el from the silo at frame 300, launched at 900
   // (staging corner jump fits the s16 delta)
   snap.units.set(81, { unitID: 81, defID: 81, samples: [
-    { frame: 300, x: 5200, z: 4000, hp: 255, build: 255 },
-    { frame: 899, x: 5200, z: 4000, hp: 255, build: 255 },
+    { frame: 300, x: 4025, z: 4000, hp: 255, build: 255 },
+    { frame: 899, x: 4025, z: 4000, hp: 255, build: 255 },
     { frame: 900, x: 16384, z: 0, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 300, unitID: 81, int1: 81, int2: 0, int3: -1 });
   // missile B (Shockley): parks at frame 600, stays
   snap.units.set(82, { unitID: 82, defID: 82, samples: [
-    { frame: 600, x: 5000, z: 4200, hp: 255, build: 255 },
-    { frame: 3000, x: 5000, z: 4200, hp: 255, build: 255 },
+    { frame: 600, x: 4010, z: 4020, hp: 255, build: 255 },
+    { frame: 3000, x: 4010, z: 4020, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 600, unitID: 82, int1: 82, int2: 0, int3: -1 });
-  // a parked missile with NO silo within the pairing radius stays unnamed
+  // an independently-spawned missile far from any silo (The Hole's test
+  // pile: 832+ el out) labels nothing - it is not silo stock
   snap.units.set(83, { unitID: 83, defID: 81, samples: [
     { frame: 700, x: 1000, z: 1000, hp: 255, build: 255 },
     { frame: 3000, x: 1000, z: 1000, hp: 255, build: 255 },

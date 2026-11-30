@@ -1246,12 +1246,11 @@
        parameter and the recorder does not hook UnitFromFactory, so
        builderByUnit reads -1 on every real artifact - measured: all
        225 spawn rows of The Hole have int3 -1). The name comes from
-       the missile UNITS parked at the silo instead: silo-stockpiled
-       missiles are real map units that sit parked until launch - the
-       engine's unit spreading piles a dense silo field's whole stock
-       into one shared area (832-1397 el out on The Hole), so the
-       pairing radius below covers pile + spread and every silo within
-       it shares those names. Collected
+       the missile UNITS parked at the silo instead: a silo-built
+       missile is a real map unit that parks 21-23 el from its own
+       silo until launch (measured on the Comet Catcher stress replay,
+       whose missiles are all properly built), so nearest-silo pairing
+       within 150 el attributes them exactly. Collected
        per silo as a spawn-ordered list and
        read time-aware via stockNameAt (a silo can switch types
        mid-game; launched missiles stop naming the stock) */
@@ -1273,22 +1272,26 @@
            - a never-launched missile that DIED in its silo still names
            the stock it was part of */
         const mx = uu.samples.x[0], mz = uu.samples.y[0];
-        /* attach to EVERY silo within the pairing radius: a dense silo
-           field parks its whole stock in ONE shared pile (measured on
-           The Hole: 25 grid silos, all 150 missiles piled 832-1397 el
-           from the grid), so any per-silo split of a shared pile is a
-           coin flip - a cluster shares the cluster's label, a lone silo
-           gets exactly its own missiles */
+        /* NEAREST silo within a tight radius: a silo-built missile parks
+           21-23 el from its own silo (measured on the Comet Catcher
+           stress replay, where every missile is properly built), with
+           the nearest foreign silo at least 57 el farther - so nearest-
+           wins attribution is exact in real games. Test-map artifacts
+           that spawn missiles independently (The Hole: 25 of each type
+           piled 832-1397 el from the silo grid) attach to nothing and
+           label nothing, which is the truth: they are not silo stock */
+        let best = null, bestD = 1e9;
         for (const [siloId, sp] of siloPos) {
           const d = Math.hypot((sp.x - mx) * smw, (sp.y - mz) * smh);
-          if (d > 2500) continue;   /* pile radius + grid spread + slack */
-          if (!stockParkedBySilo.has(siloId)) stockParkedBySilo.set(siloId, []);
-          stockParkedBySilo.get(siloId).push({
-            tm: toSec(uu.firstFrame),
-            launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
-            name: info.humanName || info.name,
-          });
+          if (d < bestD) { bestD = d; best = siloId; }
         }
+        if (best === null || bestD > 150) continue;   /* real parking is 21-23 el */
+        if (!stockParkedBySilo.has(best)) stockParkedBySilo.set(best, []);
+        stockParkedBySilo.get(best).push({
+          tm: toSec(uu.firstFrame),
+          launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
+          name: info.humanName || info.name,
+        });
       }
       for (const list of stockParkedBySilo.values()) list.sort((a, b) => a.tm - b.tm);
     }
