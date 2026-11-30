@@ -116,10 +116,22 @@
   /* COLUMN layout: the panel holds the header row, the graph and the
      legend - as a ROW the 760 px canvas (a replaced element, min-width
      auto = intrinsic 760) could never shrink and fell outside its box
-     on narrow windows */
+     on narrow windows. The graph is BIG - map-sized, one line per
+     team/player - so every line of a 20-team game fits readably */
   .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch}
-  .eco canvas{width:100%;height:56px;background:#14181a;border:1px solid var(--line);border-radius:4px}
+  .eco canvas{width:100%;height:440px;background:#14181a;border:1px solid var(--line);border-radius:4px}
   .eco .eco-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  /* per-player army rows: unit pics with the alive count badged INSIDE
+     the icon's bottom-right, white on a 1px black border */
+  .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
+  .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
+  .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
+  .uarm{position:relative;display:inline-block;margin:1px 3px 1px 0;cursor:help}
+  .uarm img{width:27px;height:31px;display:block;border-radius:3px;background:#14181a}
+  .uarm-n{display:inline-block;width:27px;height:31px;font-size:9px;color:var(--dim);
+    background:#14181a;border-radius:3px;text-align:center;line-height:31px;overflow:hidden}
+  .uarm .cnt{position:absolute;right:1px;bottom:0;font-size:10.5px;font-weight:700;color:#fff;line-height:11px;
+    text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 -1px 0 #000}
   .legend{font-size:11.5px;color:var(--dim)}
   .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 8px}
 
@@ -240,14 +252,11 @@
         </div>
       </div>
 
-      <!-- ====== army at probe (unit pics from the selection box work) ====== -->
+      <!-- ====== army at probe (per-player unit-pic grid) ====== -->
       <div class="panel">
         <h2>Army at probe</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
-          <table class="team-table" style="min-width:420px">
-            <tr><th></th><th>Unit</th><th class="num">Built</th><th class="num">Lost</th></tr>
-            <tbody id="armyRows"></tbody>
-          </table>
+          <div id="armyRows"></div>
         </div>
       </div>
     </div>
@@ -1839,6 +1848,10 @@ function drawEco(model,tm){
   ex._ecoBucket=bucket;ex._ecoModel=model;
   ecoSyncCanvas();
   ex.clearRect(0,0,ec.width,ec.height);
+  /* map-sized graph: faint horizontal gridlines at each fifth - the
+     y-max anchor and the 5-minute ticks land after the max is known */
+  ex.strokeStyle="rgba(255,255,255,.06)";ex.lineWidth=1;
+  for(var gy=1;gy<5;gy++){ex.beginPath();ex.moveTo(0,ec.height*gy/5);ex.lineTo(ec.width,ec.height*gy/5);ex.stroke();}
   var fld=ecoMetricName();
   var series=[];
   if(model.ecoAll&&model.ecoAll.length){
@@ -1854,6 +1867,18 @@ function drawEco(model,tm){
   var mx=1e-9;
   series.forEach(function(s){s.pts.forEach(function(p){if(p[1]>mx)mx=p[1]});});
   var X=function(s){return s/model.END*ec.width};
+  /* axis anchors: the y-max the lines normalize against + 5-minute
+     ticks (with labels) along the bottom edge */
+  ex.fillStyle="rgba(255,255,255,.45)";ex.font="11px system-ui,sans-serif";
+  ex.textAlign="left";ex.textBaseline="top";
+  ex.fillText(fmtStat(mx),6,6);
+  for(var tick=300;tick<model.END;tick+=300){
+    var tx=X(tick);
+    ex.strokeStyle="rgba(255,255,255,.06)";
+    ex.beginPath();ex.moveTo(tx,0);ex.lineTo(tx,ec.height);ex.stroke();
+    ex.fillStyle="rgba(255,255,255,.45)";
+    ex.fillText(fmt(tick),tx+3,ec.height-15);
+  }
   series.forEach(function(s){
     ex.strokeStyle=s.col;ex.lineWidth=1.4;ex.beginPath();
     s.pts.forEach(function(p){
@@ -1928,21 +1953,32 @@ function syncEcoTeam(){
 }
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
-  /* same 0.5 s throttle as the stats grid: O(units) per rebuild */
-  var sig=Math.floor(tm*2)+":"+ECO_TEAM+":"+model.units.length;
+  /* same 0.5 s throttle as the stats grid: O(teams x units) per rebuild;
+     one row PER PLAYER (their team): unit PICs with the alive count badged
+     in the icon's bottom-right, hover for the unit name + lost count */
+  var sig=Math.floor(tm*2)+":"+model.units.length;
   if(el._armySig===sig)return;el._armySig=sig;
-  var rows=ZkrReplay.armyAt(model,ECO_TEAM,tm);
   var html="";
-  rows.forEach(function(r){
-    var pic="";
-    if(r.icon){
-      var im=ZkrReplay.iconFor(r.icon);
-      if(im&&im.src)pic='<img src="'+im.src+'" style="width:20px;height:20px;vertical-align:middle">';
-    }
-    html+='<tr><td>'+pic+'</td><td>'+esc(r.name)+'</td>'+
-      '<td class="num">'+r.built+'</td><td class="num">'+r.lost+'</td></tr>';
+  (model.teams||[]).forEach(function(team){
+    var rows=ZkrReplay.armyAt(model,team,tm);
+    if(!rows.length)return;
+    html+='<div class="army-p"><span class="p-nick" style="color:'+teamColor(team)+'">'+
+      esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
+    rows.forEach(function(r){
+      /* the 9:11 build pic the selection box shows; radar icon only when
+         the game ships no pic for the def (dynamic commanders) */
+      var src="";
+      var pic=ZkrReplay.unitPicFor(r.def);
+      if(pic&&pic.src)src=pic.src;
+      else if(r.icon){var im=ZkrReplay.iconFor(r.icon);if(im&&im.src)src=im.src;}
+      var tip=esc(r.name)+" · "+r.built+" alive"+(r.lost>0?" · "+r.lost+" lost":"");
+      html+='<div class="uarm" title="'+tip.replace(/"/g,"&quot;")+'">'+
+        (src?'<img src="'+src+'" alt="">':'<span class="uarm-n">'+esc(r.name)+'</span>')+
+        '<span class="cnt">'+r.built+'</span></div>';
+    });
+    html+="</span></div>";
   });
-  el.innerHTML=html||'<tr><td colspan="4" style="color:#9fb0b8">no units yet</td></tr>';
+  el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
 }
 /* the metric + team selectors: metrics are static, teams populate on
    every model install (roster knows the real labels) */
