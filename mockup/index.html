@@ -1562,9 +1562,14 @@ function draw(model,tm){profSeg("backdrop");
   /* ---- selected unit info box: fixed-size screen-space overlay ---- */
   if(SEL){
     var sp=SEL.posAt(tm);
-    if(sp){
-      var sx=lastFit.ox+VIEW.px+sp.x*lastFit.fw*VIEW.z;
-      var sy=lastFit.oy+VIEW.py+sp.y*lastFit.fh*VIEW.z;
+    /* a DEAD selected unit keeps its box: anchored at the death spot
+       (where the white X sits) with the portrait desaturated; posAt
+       refuses tm>=died, so the anchor comes from the track directly */
+    var selDead=!sp&&SEL.died>0&&tm>=SEL.died;
+    var ap=sp||(selDead&&SEL.track&&SEL.track.n?ZkrReplay.trackAt(SEL.track,SEL.died-0.02):null);
+    if(ap){
+      var sx=lastFit.ox+VIEW.px+ap.x*lastFit.fw*VIEW.z;
+      var sy=lastFit.oy+VIEW.py+ap.y*lastFit.fh*VIEW.z;
       var bw=210*DPR,bh=88*DPR;
       var bx=Math.min(sx+14,Wc-bw-8),by=Math.max(8,Math.min(sy-bh/2,Hc-bh-8));
       cx.fillStyle="rgba(0,0,0,.65)";
@@ -1573,13 +1578,17 @@ function draw(model,tm){profSeg("backdrop");
       cx.strokeRect(bx,by,bw,bh);
       /* the 9:11 build picture the game's own selection portrait shows,
          radar icon as fallback; drawn through the same tint cache so the
-         portrait reads in the owner's colour */
+         portrait reads in the owner's colour; a dead selection reads in
+         GREYSCALE (posAt refuses the dead, so the box's own dead anchor
+         drives it) */
+      if(selDead)cx.filter="grayscale(1)";
       var pim=SEL.def?ZkrReplay.unitPicFor(SEL.def):null;
       if(pim&&pim.complete&&pim.naturalWidth)cx.drawImage(pim,bx+8*DPR,by+8*DPR,30*DPR,34*DPR);
       else{
         var im=SEL.icon?ZkrReplay.iconFor(SEL.icon):null;
         if(im&&im.complete&&im.naturalWidth)cx.drawImage(im,bx+8*DPR,by+8*DPR,28*DPR,28*DPR);
       }
+      if(selDead)cx.filter="none";
       cx.font=(12*DPR)+"px system-ui,sans-serif";
       cx.fillStyle="#ddd";cx.textAlign="left";cx.textBaseline="top";
       cx.fillText(SEL.name||(SEL.id!==undefined?"Unit #"+SEL.id:""),bx+46*DPR,by+8*DPR);
@@ -1616,9 +1625,10 @@ function draw(model,tm){profSeg("backdrop");
       }
     }
   }
-  /* dead selected units: white X marker at the death spot */
+  /* dead selected units: white X marker at the death spot — posAt refuses
+     tm>=died, so the position comes from the track one probe-step back */
   if(SEL&&SEL.died>0&&tm>=SEL.died&&lastFit){
-    var dsp=SEL.posAt(SEL.died);
+    var dsp=SEL.track&&SEL.track.n?ZkrReplay.trackAt(SEL.track,SEL.died-0.02):null;
     if(dsp){
       var dx=lastFit.ox+VIEW.px+dsp.x*lastFit.fw*VIEW.z;
       var dy=lastFit.oy+VIEW.py+dsp.y*lastFit.fh*VIEW.z;
