@@ -288,6 +288,24 @@
   function setUnitIconBase(url) {
     iconBase = String(url || "").replace(/\/?$/, "/");
   }
+  /* 9:11 unit build pictures (unitpics_9_11, keyed by UNIT DEF name -
+     what the game's own UI shows in the rectangular build buttons and
+     the selected-unit portrait), a level above the tiny radar icons */
+  let picBase = "";
+  const picCache = new Map();
+  function setUnitPicBase(url) {
+    picBase = String(url || "").replace(/\/?$/, "/");
+  }
+  function unitPicFor(defName) {
+    if (!picBase || !defName || typeof Image === "undefined") return null;
+    if (!picCache.has(defName)) {
+      const im = new Image();
+      im.src = picBase + encodeURIComponent(defName) + ".png";
+      picCache.set(defName, im);
+    }
+    return picCache.get(defName);
+  }
+
   function iconFor(iconType) {
     /* ZK's own icontypes.lua resolves iconType "cruisemissilesmall" (the
        five stockpiled silo missiles: Eos/Shockley/Zeno/Quake/Inferno) to
@@ -2317,7 +2335,7 @@
   }
 
   global.ZkrReplay = {
-    parse, artifactToModel, trackAt, pathAt, mapFitRect,
+    parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
     teamColor, hpColor, hslToRgb, damageShade, shieldColor, TEAL16, WARM16,
     EXCLUDED_UNIT_DEFS, unitValueClass,

@@ -293,6 +293,10 @@ var T_COLORS = [ZkrReplay.TEAL16[0], ZkrReplay.WARM16[0], ZkrReplay.TEAL16[3], Z
 /* warhead colours for the silo stock label: Eos (EMP warhead) reads red,
    Shockley (HE warhead) reads blue — anything else falls back to white */
 var WARHEAD_COLORS = { "Eos": "#ff5050", "Shockley": "#4d8dff" };
+/* the game's unit-cost icon (the H-beam with the lightning on top,
+   LuaUI/Images/costIcon.png) for the info box cost line; top scope so
+   draw() reaches it */
+var costImg=new Image();costImg.src="costIcon.png";
 var MODEL = null;
 /* selected unit (tap a unit to select, tap empty ground or Escape to
    clear): lives in the top scope because draw() reads it too — the
@@ -1543,24 +1547,42 @@ function draw(model,tm){profSeg("backdrop");
     if(sp){
       var sx=lastFit.ox+VIEW.px+sp.x*lastFit.fw*VIEW.z;
       var sy=lastFit.oy+VIEW.py+sp.y*lastFit.fh*VIEW.z;
-      var bw=190*DPR,bh=74*DPR;
+      var bw=210*DPR,bh=88*DPR;
       var bx=Math.min(sx+14,Wc-bw-8),by=Math.max(8,Math.min(sy-bh/2,Hc-bh-8));
       cx.fillStyle="rgba(0,0,0,.65)";
       cx.fillRect(bx,by,bw,bh);
       cx.strokeStyle="rgba(255,255,255,.25)";cx.lineWidth=1*DPR;
       cx.strokeRect(bx,by,bw,bh);
-      var im=SEL.icon?ZkrReplay.iconFor(SEL.icon):null;
-      if(im&&im.complete&&im.naturalWidth)cx.drawImage(im,bx+8*DPR,by+8*DPR,28*DPR,28*DPR);
+      /* the 9:11 build picture the game's own selection portrait shows,
+         radar icon as fallback; drawn through the same tint cache so the
+         portrait reads in the owner's colour */
+      var pim=SEL.def?ZkrReplay.unitPicFor(SEL.def):null;
+      if(pim&&pim.complete&&pim.naturalWidth)cx.drawImage(pim,bx+8*DPR,by+8*DPR,30*DPR,34*DPR);
+      else{
+        var im=SEL.icon?ZkrReplay.iconFor(SEL.icon):null;
+        if(im&&im.complete&&im.naturalWidth)cx.drawImage(im,bx+8*DPR,by+8*DPR,28*DPR,28*DPR);
+      }
       cx.font=(12*DPR)+"px system-ui,sans-serif";
       cx.fillStyle="#ddd";cx.textAlign="left";cx.textBaseline="top";
-      cx.fillText(SEL.name||("Unit #"+SEL.id),bx+44*DPR,by+8*DPR);
+      cx.fillText(SEL.name||("Unit #"+SEL.id),bx+46*DPR,by+8*DPR);
+      /* unit cost with the game's own cost icon (the H-beam with the
+         lightning, LuaUI/Images/costIcon.png) instead of the "m" suffix */
+      var costVal=Math.round((SEL.metalValue>0?SEL.metalValue:SEL.metalCost||0)*(SEL.hpMax||1));
+      if(costImg&&costImg.complete&&costImg.naturalWidth)cx.drawImage(costImg,bx+46*DPR,by+25*DPR,13*DPR,13*DPR);
       cx.fillStyle="#9aa0a6";
-      cx.fillText(Math.round((SEL.metalValue>0?SEL.metalValue:SEL.metalCost||0)*(SEL.hpMax||1))+"m",bx+44*DPR,by+26*DPR);
+      cx.fillText(String(costVal),bx+62*DPR,by+26*DPR);
       cx.fillStyle="#ff4d4d";
-      cx.fillText("Kills: "+(SEL.kills||0),bx+44*DPR,by+44*DPR);
+      cx.fillText("Kills: "+(SEL.kills||0),bx+46*DPR,by+44*DPR);
       if(SEL.kills>=5){
         cx.fillStyle="#ffd21f";
-        cx.fillText("Veteran",bx+44*DPR+cx.measureText("Kills: "+SEL.kills).width+12*DPR,by+44*DPR);
+        cx.fillText("Veteran",bx+46*DPR+cx.measureText("Kills: "+SEL.kills).width+12*DPR,by+44*DPR);
+      }
+      /* owner: the player's nick in their team colour, like the feed */
+      var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===SEL.team;})
+        .map(function(p){return p.name;}).join(" / ");
+      if(owner){
+        cx.fillStyle=teamColorStr(SEL.team);
+        cx.fillText("owner: "+owner,bx+46*DPR,by+62*DPR);
       }
     }
   }
@@ -1998,6 +2020,7 @@ function installModel(model){
   document.getElementById("chip").textContent=model.synthetic?"10 min/s preview (synthetic)":"rendering "+(curReplay?curReplay.art:"battle.zkr")+" ("+model.units.length+" units)";
   renderTeams(model);
   ZkrReplay.setUnitIconBase("icons/");
+  ZkrReplay.setUnitPicBase("unitpics/");
   if(!model.synthetic)warnMissingIcons(model);
   t=0;pb.textContent="\u25b6 Play";playing=false;drawFrame();
 }
