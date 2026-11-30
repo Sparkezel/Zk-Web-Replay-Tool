@@ -1499,6 +1499,9 @@
         hpMax: hpMax > 0 ? hpMax : undefined,
         team: teamByUnit.has(u.unitID) ? teamByUnit.get(u.unitID) : 0,
         metalCost: info ? (info.metalCost ?? -1) : -1,
+        /* absolute max HP straight from UDEF (d.health at capture time) -
+           the track's hp column is a 0..1 fraction and cannot show it */
+        maxHp: info ? (info.health ?? undefined) : undefined,
         /* effective value: leveled commanders add their morph costs on top
            of the recorded base cost; every other unit stays at metalCost */
         metalValue: info ? (commValueOfDef(info.name, info.metalCost ?? undefined) ?? info.metalCost ?? -1) : -1,

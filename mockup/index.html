@@ -564,7 +564,7 @@ function buildArtifactModel(artifact){
   var blobs=[];for(var i=0;i<14;i++){blobs.push({x:R(),y:R(),r:.06+R()*.09,s:.5+R()})}
   var units=m.units.map(function(u){
     var hpMax=0;for(var i=0;i<u.track.n;i++)if(u.track.hp[i]/255>hpMax)hpMax=u.track.hp[i]/255;
-    return {id:u.id,t:u.team,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,
+    return {id:u.id,t:u.team,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,maxHp:u.maxHp,
       kind:u.kind,icon:u.icon,hpMax:hpMax>0?hpMax:undefined,
       cls:u.cls||"combat",def:u.def,
       /* the info box reads these straight off the selected view unit */
@@ -2042,7 +2042,7 @@ function renderArmy(model,tm){
       if(!model._defCH){model._defCH={};
         model.units.forEach(function(vu){
           if(vu.def&&model._defCH[vu.def]===undefined)
-            model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.hpMax?Math.round(vu.hpMax):0};
+            model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.maxHp?Math.round(vu.maxHp):0};
         });}
       var ch=model._defCH[r.def];
       var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
