@@ -717,6 +717,18 @@
     };
   }
 
+  /* warhead colours shared by the in-flight missile dots and the
+     per-type silo stock counters: Eos red, Shockley cyan, Zeno purple,
+     Quake green, Inferno orange (Trinity shares Eos's red) */
+  const MISSILE_COLORS = [
+    ["tacnuke", "255,72,56"],
+    ["empmissile", "72,214,255"],
+    ["missileslow", "168,96,255"],
+    ["seismic", "88,255,128"],
+    ["napalmmissile", "255,138,40"],
+    ["staticnuke", "255,72,56"],
+  ];
+
   /**
    * Render model shared by the mockup page: unit tracks, projectile paths,
    * event feed, economy series and the victory state, all in sim-seconds
@@ -1290,6 +1302,9 @@
         stockParkedBySilo.get(best).push({
           tm: toSec(uu.firstFrame),
           launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
+          /* a missile killed in its silo stops counting from its death */
+          died: deathByUnit.has(uu.unitID) ? toSec(deathByUnit.get(uu.unitID)) : -1,
+          key: info.name,
           name: info.humanName || info.name,
         });
       }
@@ -1479,14 +1494,7 @@
      * Scylla's tactical-nuke torpedo is subtacmissile_tacnuke and a
      * substring match would give every torpedo launch a strategic-strike
      * target circle + fake Eos detonation (counter-review H1). */
-    const MISSILE_COLORS = [
-      ["tacnuke", "255,72,56"],
-      ["empmissile", "72,214,255"],
-      ["missileslow", "168,96,255"],
-      ["seismic", "88,255,128"],
-      ["napalmmissile", "255,138,40"],
-      ["staticnuke", "255,72,56"],
-    ];
+
     for (const p of (artifact.proj ? artifact.proj.paths : [])) {
       /* two flights get their own on-map marker (drawn as a slight
          team-coloured border by the page): the Trinity warhead and the
@@ -2267,10 +2275,37 @@
     for (const m of list) {
       if (m.tm > tm) break;
       if (m.launch >= 0 && tm >= m.launch) continue;
+      if (m.died >= 0 && tm >= m.died) continue;
       cur = m;
     }
     if (!cur) for (const m of list) { if (m.launch >= 0 && tm >= m.launch) cur = m; }
     return cur ? cur.name : null;
+  }
+
+  /** per-type stockpile breakdown at tm: the silo's parked missiles
+      grouped by def (spawned, not launched, not dead at tm), in the
+      canonical MISSILE_COLORS order, each with its warhead colour and
+      humanName - the page draws "2 + 2" with each number in the
+      missile's own attack colour */
+  function stockTypesAt(list, tm) {
+    if (!list || !list.length) return [];
+    const by = new Map();
+    for (const m of list) {
+      if (m.tm > tm) continue;
+      if (m.launch >= 0 && tm >= m.launch) continue;
+      if (m.died >= 0 && tm >= m.died) continue;
+      if (!by.has(m.key)) by.set(m.key, { key: m.key, name: m.name, col: null, n: 0 });
+      by.get(m.key).n++;
+    }
+    const out = [];
+    for (const [key, col] of MISSILE_COLORS) {
+      const g = by.get(key);
+      if (g) { g.col = col; out.push(g); }
+    }
+    /* unknown keys (future missile defs) fall back to neutral white,
+       appended after the known palette */
+    for (const g of by.values()) if (!g.col) { g.col = "255,255,255"; out.push(g); }
+    return out;
   }
 
   /** stockpile count at time tm from a {n, t, c} step track (0 before the first step) */
@@ -2289,6 +2324,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, stockNameAt,
+    engAt, stockAt, stockNameAt, stockTypesAt,
   };
 })(typeof window !== "undefined" ? window : globalThis);

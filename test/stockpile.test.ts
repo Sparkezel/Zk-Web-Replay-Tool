@@ -98,8 +98,8 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
   snap.unitDefs.set(82, { defID: 82, name: "empmissile", metalCost: 0, health: 100, canMove: true, iconType: "cruisemissilesmall", humanName: "Shockley" });
   // one Trinity with a stock track
   snap.units.set(80, { unitID: 80, defID: 80, samples: [
-    { frame: 6, x: 4000, z: 4000, hp: 255, build: 255 },
-    { frame: 3000, x: 4000, z: 4000, hp: 255, build: 255 },
+    { frame: 6, x: 12000, z: 2000, hp: 255, build: 255 },
+    { frame: 3000, x: 12000, z: 2000, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 6, unitID: 80, int1: 80, int2: 0, int3: -1 });
   const { ingestLine } = require("../dist/daemon/events.js");
@@ -108,15 +108,15 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
   // missile A (Eos): parked 25 el from the silo at frame 300, launched at 900
   // (staging corner jump fits the s16 delta)
   snap.units.set(81, { unitID: 81, defID: 81, samples: [
-    { frame: 300, x: 4025, z: 4000, hp: 255, build: 255 },
-    { frame: 899, x: 4025, z: 4000, hp: 255, build: 255 },
+    { frame: 300, x: 12025, z: 2000, hp: 255, build: 255 },
+    { frame: 899, x: 12025, z: 2000, hp: 255, build: 255 },
     { frame: 900, x: 16384, z: 0, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 300, unitID: 81, int1: 81, int2: 0, int3: -1 });
   // missile B (Shockley): parks at frame 600, stays
   snap.units.set(82, { unitID: 82, defID: 82, samples: [
-    { frame: 600, x: 4010, z: 4020, hp: 255, build: 255 },
-    { frame: 3000, x: 4010, z: 4020, hp: 255, build: 255 },
+    { frame: 600, x: 12010, z: 2020, hp: 255, build: 255 },
+    { frame: 3000, x: 12010, z: 2020, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 600, unitID: 82, int1: 82, int2: 0, int3: -1 });
   // an independently-spawned missile far from any silo (The Hole's test
@@ -126,6 +126,13 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
     { frame: 3000, x: 1000, z: 1000, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 700, unitID: 83, int1: 81, int2: 0, int3: -1 });
+  // missile C (a second Eos): parked from frame 240, killed in the silo at 800
+  snap.units.set(84, { unitID: 84, defID: 81, samples: [
+    { frame: 240, x: 12020, z: 2015, hp: 255, build: 255 },
+    { frame: 795, x: 12020, z: 2015, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 240, unitID: 84, int1: 81, int2: 0, int3: -1 });
+  snap.events.push({ kind: "death", frame: 800, unitID: 84, int1: 1, int2: 1, int3: -1 });
   const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(buildZkrFromResim(snap, { projectiles: "heavy" })))));
   const trinity = model.units.find((u) => u.id === 80)!;
   assert.ok(trinity.stockUnits, "the silo carries a parked-missile list");
@@ -145,4 +152,15 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
   // pure helper edge: empty/absent list
   assert.equal(ZkrReplay.stockNameAt(null, 5), null);
   assert.equal(ZkrReplay.stockNameAt([], 5), null);
+  // per-type breakdown: the parked list groups by def with warhead colours;
+  // launches and kills drain their missile only
+  const types = (f: number) => ZkrReplay.stockTypesAt(trinity.stockUnits, f / 30);
+  assert.deepEqual(types(450).map((t: any) => [t.name, t.n, t.col]), [["Eos", 2, "255,72,56"]],
+    "before Shockley parks: 2 Eos (the parked one and the one later killed in the silo), Eos red");
+  assert.deepEqual(types(600).map((t: any) => [t.name, t.n, t.col]),
+    [["Eos", 2, "255,72,56"], ["Shockley", 1, "72,214,255"]],
+    "mixed stock: Eos before Shockley in the canonical palette order, Shockley cyan");
+  assert.deepEqual(types(901).map((t: any) => [t.name, t.n, t.col]),
+    [["Shockley", 1, "72,214,255"]],
+    "the launched Eos and the killed Eos are both gone; the parked Shockley remains");
 });

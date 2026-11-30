@@ -1338,33 +1338,67 @@ function draw(model,tm){profSeg("backdrop");
       cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();
     }
     cx.globalAlpha=1;
-    /* stockpile count (#47): missiles or meteors held, a white number
-       CENTERED under the icon (2x the old size - one number reads at
-       replay zoom from across the panel) while above zero. Zero-K's own
-       health bar shows "stocked/total" beside it; the number sits 10 CSS
-       px below the icon edge, clear of the state dots. Constant on-screen
-       size like the clamped icons */
+    /* stockpile count (#47): the silo's stock PER TYPE - each number in
+       its warhead's attack colour (Eos red, Shockley cyan, Zeno purple,
+       Quake green, Inferno orange, the same palette as the in-flight
+       missile dots). Mixed stock reads "2 + 2" with the counts in their
+       colours; single-type stock shows the count plus the warhead name
+       underneath. Centered under the icon (2x size), 10 CSS px below the
+       edge, clear of the state dots; constant on-screen size like the
+       clamped icons. Types come from the parked-missile list - with no
+       parked list (old artifacts, non-missile stockpiles) it falls back
+       to the plain white engine count */
     var stk=ZkrReplay.stockAt(u.stock,tm);
     if(stk>0){
       cx.font="bold "+(18*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
       cx.textAlign="center";cx.textBaseline="middle";
       cx.strokeStyle="#000";cx.lineWidth=2*DPR/VIEW.z;
-      cx.strokeText(String(stk),x,y+r+10*DPR/VIEW.z);
-      cx.fillStyle="#fff";
-      cx.fillText(String(stk),x,y+r+10*DPR/VIEW.z);
-      cx.textAlign="start";cx.textBaseline="alphabetic";cx.lineWidth=1;
-      /* stocked missile's name (warhead-colored) under the count: the
-         parked-missile list is time-aware (a silo can switch types),
-         read with stockNameAt like the count itself */
-      var sname=ZkrReplay.stockNameAt(u.stockUnits,tm);
-      if(sname){
-        cx.font=(13.5*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
-        cx.strokeStyle="#000";cx.lineWidth=2*DPR/VIEW.z;
-        cx.strokeText(sname,x,y+r+26*DPR/VIEW.z);
-        cx.fillStyle=WARHEAD_COLORS[sname]||"#fff";
-        cx.fillText(sname,x,y+r+26*DPR/VIEW.z);
-        cx.textAlign="start";cx.textBaseline="alphabetic";cx.lineWidth=1;
+      var types=ZkrReplay.stockTypesAt(u.stockUnits,tm);
+      if(types.length>0){
+        /* mixed: measure " + " joins, lay the numbers left-to-right
+           centered on the icon; single type: its count alone */
+        var parts=[];
+        for(var ti=0;ti<types.length;ti++){
+          parts.push({txt:String(types[ti].n),col:"rgb("+types[ti].col+")"});
+        }
+        var joinW=cx.measureText(" + ").width;
+        var totalW=parts.reduce(function(w,p){return w+cx.measureText(p.txt).width;},0)+joinW*(parts.length-1);
+        var nx=x-totalW/2;
+        for(var pi=0;pi<parts.length;pi++){
+          var pw=cx.measureText(parts[pi].txt).width;
+          cx.strokeText(parts[pi].txt,nx+pw/2,y+r+10*DPR/VIEW.z);
+          cx.fillStyle=parts[pi].col;
+          cx.fillText(parts[pi].txt,nx+pw/2,y+r+10*DPR/VIEW.z);
+          nx+=pw;
+          if(pi<parts.length-1){
+            cx.strokeText(" + ",nx+joinW/2,y+r+10*DPR/VIEW.z);
+            cx.fillStyle="#fff";
+            cx.fillText(" + ",nx+joinW/2,y+r+10*DPR/VIEW.z);
+            nx+=joinW;
+          }
+        }
+        /* the warhead name reads only when the stock is a single type -
+           with mixed stock the coloured numbers already speak */
+        if(types.length===1){
+          var tn=types[0].name;
+          cx.font=(13.5*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
+          cx.strokeText(tn,x,y+r+26*DPR/VIEW.z);
+          cx.fillStyle="rgb("+types[0].col+")";
+          cx.fillText(tn,x,y+r+26*DPR/VIEW.z);
+        }
+      }else{
+        cx.strokeText(String(stk),x,y+r+10*DPR/VIEW.z);
+        cx.fillStyle="#fff";
+        cx.fillText(String(stk),x,y+r+10*DPR/VIEW.z);
+        var sn=ZkrReplay.stockNameAt(u.stockUnits,tm);
+        if(sn){
+          cx.font=(13.5*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
+          cx.strokeText(sn,x,y+r+26*DPR/VIEW.z);
+          cx.fillStyle=WARHEAD_COLORS[sn]||"#fff";
+          cx.fillText(sn,x,y+r+26*DPR/VIEW.z);
+        }
       }
+      cx.textAlign="start";cx.textBaseline="alphabetic";cx.lineWidth=1;
     }
     /* under construction: icon-width yellow build bar (3 px, black
        background) instead of a from-zero health readout */
