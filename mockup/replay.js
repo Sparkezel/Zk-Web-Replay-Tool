@@ -1430,7 +1430,19 @@
       const commLevel = commLevelOfDef(info ? info.name : undefined);
       return {
         id: u.unitID, defID: u.defID,
-        name: info ? (info.humanName || info.name) : undefined,
+        /* generated comm level defs carry a key-like humanName
+           ("dynsupport1"): a commander keeps its identity through
+           morphs, so it reads as its chassis plus the in-game level
+           (digit+1, the same convention as the morph feed line); the
+           base stage keeps its profile name */
+        name: info ? (() => {
+          const lvl = commLevelOfDef(info.name);
+          if (lvl !== undefined && lvl > 0) {
+            const ch = chassisOfUnit(u.unitID);
+            if (ch) return ch + " lvl " + (lvl + 1);
+          }
+          return (info.humanName || info.name).replace(/\s+$/, "");
+        })() : undefined,
         def: info ? info.name : undefined,
         hpMax: hpMax > 0 ? hpMax : undefined,
         team: teamByUnit.has(u.unitID) ? teamByUnit.get(u.unitID) : 0,
@@ -2048,16 +2060,29 @@
        current playback time, so each unit carries its kill events as a
        time-sorted array with a metal prefix sum (the page binary-
        searches). Owned warheads carry no log - their events folded into
-       the silo's list - and units without kills carry null */
+       the silo's list - and units without kills carry null. A MORPHED
+       unit is its ancestor: the log chains through the morph pairs, so
+       a commander's kills accumulate across its levels (seeking back to
+       a pre-morph stage still shows only that stage's own kills) */
     for (const u of units) {
       if (siloOfMissile.has(u.id)) continue;
-      const ev = killEventsByUnit.get(u.id);
-      if (!ev || !ev.length) continue;
+      const ids = [u.id];
+      let cur = parentOfUnit.get(u.id), guard = 0;
+      while (cur !== undefined && guard++ < 32) { ids.push(cur); cur = parentOfUnit.get(cur); }
+      const ev = [];
+      for (const id of ids) {
+        const e = killEventsByUnit.get(id);
+        if (e) for (const k of e) ev.push(k);
+      }
+      if (!ev.length) continue;
       ev.sort((a, b) => a[0] - b[0]);
       const t = [], pre = [];
       let acc = 0;
       for (const e of ev) { acc += e[1]; t.push(e[0]); pre.push(acc); }
       u.killLog = { t, pre };
+      /* chain totals: a morphed unit carries its ancestors' kills too */
+      u.kills = t.length;
+      u.killsMetal = acc;
     }
 
     /* ---- launch news: every tracked strategic flight is a launch ----
