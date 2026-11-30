@@ -340,6 +340,13 @@ function teamColor(t){return ZkrReplay.teamColor(t,MODEL&&MODEL.teamMeta)}
    and the silo are builders too but are NOT constructors - measured across
    every units/*.lua with buildoptions in SparkBranch) */
 var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbuilder:1,t3hub:1};
+/* silver ring for the mobile utility family - scouts, radar (mobile and
+   static), jammers and transports: Djinn (amphtransport), Sparrow
+   (scoutplane), Owl (radarplane) and their kin; combat units below get
+   copper, constructors get the hazard plate, econ/comms/factories none */
+var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
+  amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1};
+function isSilverIcon(ic){return SILVER_ICONS[ic]===1||String(ic||"").indexOf("scout")>=0;}
 /* ""r,g,b"" triple of a team colour — for composing rgba() strings */
 function teamColorStr(t){
   var s=teamColor(t);
@@ -1457,6 +1464,15 @@ function draw(model,tm){profSeg("backdrop");
     }else{
       cx.fillStyle=mCol;
       cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();
+    }
+    /* class ring: copper for combat units, silver for the utility family
+       (scouts/radar/jammers/transports); constructors already carry the
+       hazard plate, econ/comms/factories stay unringed */
+    var ringCol=(u.icon&&HAZARD_ICONS[u.icon])?null:(isSilverIcon(u.icon)?"#c3c3cb":(u.cls==="combat"?"#b87333":null));
+    if(ringCol){
+      cx.strokeStyle=ringCol;
+      cx.lineWidth=Math.max(0.8,r*0.16);
+      cx.beginPath();cx.arc(x,y,r,0,7);cx.stroke();
     }
     cx.globalAlpha=1;
     /* stockpile count (#47): the silo's stock PER TYPE - each number in
