@@ -79,6 +79,15 @@ export interface StockRecord {
   count: number;
 }
 
+/** cumulative value-normalized damage per team, emitted once a second:
+ *  raw damage scaled by the victim's cost/health ratio */
+export interface DmgRecord {
+  team: number;
+  frame: number;
+  /** cumulative value-damage since battle start (metal) */
+  cum: number;
+}
+
 export interface PosSample {
   frame: number;
   x: number;
@@ -173,6 +182,8 @@ export interface SnapshotData {
   states: StateRecord[];
   /** stockpile count changes (missiles / meteors held) */
   stockpile?: StockRecord[];
+  /** cumulative value-normalized damage per team ("Dmg dealt") */
+  dmg?: DmgRecord[];
   startboxes?: StartboxData;
 }
 
@@ -192,6 +203,7 @@ export function newSnapshot(): SnapshotData {
     metalSpots: [],
     states: [],
     stockpile: [],
+    dmg: [],
   };
 }
 
@@ -388,6 +400,16 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       for (const row of (ev["p"] ?? []) as Array<[number, number, number]>) {
         if (!Array.isArray(row) || row.length < 3) continue;
         rows.push({ unitID: num(row[0], -1), frame: num(row[1], 0), count: num(row[2], 0) });
+      }
+      return;
+    }
+    case "dmg": {
+      // cumulative value-normalized damage, batched by the widget once a
+      // second: p = [[team, frame, cum], ...]
+      const rows = (snap.dmg ??= []);
+      for (const row of (ev["p"] ?? []) as Array<[number, number, number]>) {
+        if (!Array.isArray(row) || row.length < 3) continue;
+        rows.push({ team: num(row[0], -1), frame: num(row[1], 0), cum: num(row[2], 0) });
       }
       return;
     }

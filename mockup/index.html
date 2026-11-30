@@ -184,7 +184,7 @@
         <h2>Game stats</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
           <table class="team-table" style="min-width:560px">
-            <tr><th></th><th>Player</th><th class="num">Total value</th><th class="num">Combat value</th><th class="num">Economy value</th><th class="num">Other value</th><th class="num">Total units</th><th class="num">Units lost</th><th class="num">Value lost</th><th class="num">Value killed</th></tr>
+            <tr><th></th><th>Player</th><th class="num">Total value</th><th class="num">Combat value</th><th class="num">Economy value</th><th class="num">Other value</th><th class="num">Total units</th><th class="num">Units lost</th><th class="num">Value lost</th><th class="num">Value killed</th><th class="num">Dmg dealt</th></tr>
             <tbody id="unitCounts"></tbody>
           </table>
         </div>
@@ -1849,6 +1849,10 @@ function killStatsAt(model,team,tm){
   while(lo<hi){var mid=(lo+hi+1)>>1;if(d.times[mid]<=tm)lo=mid;else hi=mid-1;}
   return {v:d.val[lo]};
 }
+/* cumulative value-normalized damage dealt by a team at tm (DMG section) */
+function dmgStatsAt(model,team,tm){
+  return {v:ZkrReplay.dmgAt(model.dmgStats&&model.dmgStats[team],tm)};
+}
 function renderUnitStats(model,live,tm){
   var el=document.getElementById("unitCounts");
   if(!el)return;
@@ -1873,10 +1877,11 @@ function renderUnitStats(model,live,tm){
     var st=live[t]||{n:0,combat:0,econ:0,other:0};
     var ls=model.synthetic?{n:0,v:0}:lossStatsAt(model,t,tm);
     var ks=model.synthetic?{v:0}:killStatsAt(model,t,tm);
+    var ds=model.synthetic?{v:0}:dmgStatsAt(model,t,tm);
     return {team:t,combat:st.combat,econ:st.econ,other:st.other,n:st.n,lost:ls.n,lostVal:ls.v,
-      total:st.combat+st.econ+st.other,killedVal:ks.v};
+      total:st.combat+st.econ+st.other,killedVal:ks.v,dmgVal:ds.v};
   });
-  var cols=["total","combat","econ","other","n","lost","lostVal","killedVal"];
+  var cols=["total","combat","econ","other","n","lost","lostVal","killedVal","dmgVal"];
   var invert={lost:1,lostVal:1}; /* killedVal: most destroyed = best, not inverted */
   var min={},max={};
   cols.forEach(function(c){

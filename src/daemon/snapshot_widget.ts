@@ -63,6 +63,13 @@ local shieldPowerByDef = {}
 local stockKindByDef = {}
 local lastStock = {}
 
+-- value-normalized damage per attacker team: raw damage scaled by the
+-- victim's cost/health ratio (a 1500 dmg hit on a 3000 hp / 3000m unit
+-- counts 1500; on a 300m / 3000 hp unit it counts 150). Emitted once a
+-- second as cumulative per-team rows - the stats grid reads a timeline.
+local dmgByTeam = {}
+local lastDmg = {}
+
 -- live per-unit states (slow/EMP/disarm/fire): last-emitted snapshot per
 -- unit for sparsity, plus the overflow rows for the current probe (the
 -- flush emits them chunked under the engine's console-line cap, exactly
@@ -389,6 +396,23 @@ local ENG_ARTY_DEFS = {
 local engLast = {}   -- attackerUnitID -> { v = victimUnitID, f = frame of last emit }
 function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
                             weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
+  -- value-normalized damage accumulation (the stats grid's "Dmg dealt"):
+  -- recorded for EVERY damaging weapon, before the engagement-arrow
+  -- filters below - artillery and silo missiles deal value too
+  if damage ~= nil and damage > 0 then
+    local vd = UnitDefs[unitDefID]
+    local hp = vd and vd.health or 0
+    local cost = vd and vd.metalCost or 0
+    if hp > 0 and cost > 0 then
+      local at = attackerTeam
+      if (at == nil or at < 0) and attackerID ~= nil and attackerID > 0 then
+        at = Spring.GetUnitTeam(attackerID)
+      end
+      if at ~= nil and at >= 0 then
+        dmgByTeam[at] = (dmgByTeam[at] or 0) + damage * (cost / hp)
+      end
+    end
+  end
   if weaponDefID ~= nil then
     lastHit[unitID] = { w = weaponDefID, f = Spring.GetGameFrame() }
   end
@@ -476,6 +500,28 @@ local function pollStockpiles(units, frame)
   end
   if #rows > 0 then
     emit('{"t":"stk","p":[' .. table.concat(rows, ",") .. ']}')
+  end
+end
+
+-- 1-second damage poll: one batched row per second carrying every team
+-- whose cumulative value-damage changed (rows are [team, frame, cum])
+local function pollDamage(frame)
+  local rows, len = {}, 0
+  for team, cum in pairs(dmgByTeam) do
+    local q = math.floor(cum * 100 + 0.5) / 100
+    if lastDmg[team] ~= q then
+      lastDmg[team] = q
+      local row = "[" .. team .. "," .. frame .. "," .. string.format("%.2f", q) .. "]"
+      if len + #row + 1 > 2048 then
+        emit('{"t":"dmg","p":[' .. table.concat(rows, ",") .. ']}')
+        rows, len = {}, 0
+      end
+      rows[#rows + 1] = row
+      len = len + #row + 1
+    end
+  end
+  if #rows > 0 then
+    emit('{"t":"dmg","p":[' .. table.concat(rows, ",") .. ']}')
   end
 end
 
@@ -600,6 +646,7 @@ function widget:GameFrame(frame)
   if frame % 30 == 0 then pollWreckFeatures() end
   local units = Spring.GetAllUnits()
   if frame % 30 == 0 then pollStockpiles(units, frame) end
+  if frame % 30 == 0 then pollDamage(frame) end
   -- pos rows are CHUNKED into several short lines per probe: the engine
   -- hard-caps a single console line near 32 KB, and a large battle with
   -- hundreds of live units blows that cap - the JSON tail gets chopped

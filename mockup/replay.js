@@ -660,6 +660,20 @@
     return { records: { n, t, unitID, count } };
   }
 
+  /* cumulative value-normalized damage per team ("Dmg dealt"):
+     [n u32][per record: frame u32, team u8, cum f32] */
+  function decodeDmg(dv) {
+    const n = dv.getUint32(0, true);
+    const t = new Float32Array(n), team = new Uint8Array(n), cum = new Float32Array(n);
+    let o = 4;
+    for (let i = 0; i < n; i++) {
+      t[i] = dv.getUint32(o, true) / 30; o += 4;
+      team[i] = dv.getUint8(o, true); o += 1;
+      cum[i] = dv.getFloat32(o, true); o += 4;
+    }
+    return { records: { n, t, team, cum } };
+  }
+
   async function parse(buf) {
     const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     if (u8.length < 4 || u8[0] !== 0x5a || u8[1] !== 0x4b || u8[2] !== 0x52) {
@@ -714,6 +728,7 @@
       link: raw["LINK"] ? decodeLink(new DataView(raw["LINK"].buffer, raw["LINK"].byteOffset, raw["LINK"].byteLength), raw["LINK"]) : null,
       states: raw["STAT"] ? decodeStates(new DataView(raw["STAT"].buffer, raw["STAT"].byteOffset, raw["STAT"].byteLength), raw["STAT"]) : null,
       stock: raw["STCK"] ? decodeStock(new DataView(raw["STCK"].buffer, raw["STCK"].byteOffset, raw["STCK"].byteLength)) : null,
+      dmg: raw["DMG"] ? decodeDmg(new DataView(raw["DMG"].buffer, raw["DMG"].byteOffset, raw["DMG"].byteLength)) : null,
     };
   }
 
@@ -2080,6 +2095,23 @@
          keeps landing hits; engAt(rows, tm) resolves the current target */
       engagements,
       ENGAGE_TTL,
+      /* cumulative value-normalized damage per team: dmgStats[team] =
+         {n, t, v} — rows already cumulative, read with dmgAt() */
+      dmgStats: (() => {
+        const m = new Map();
+        const dr = artifact.dmg ? artifact.dmg.records : null;
+        if (dr) for (let i = 0; i < dr.n; i++) {
+          let list = m.get(dr.team[i]);
+          if (!list) { list = []; m.set(dr.team[i], list); }
+          list.push([dr.t[i], dr.cum[i]]);
+        }
+        const out = {};
+        for (const [team, list] of m) {
+          list.sort((a, b) => a[0] - b[0]);
+          out[team] = { n: list.length, t: Float32Array.from(list, (r) => r[0]), v: Float32Array.from(list, (r) => r[1]) };
+        }
+        return out;
+      })(),
       END: Math.max(endTime, metaEnd),
       mapName: artifact.meta ? artifact.meta.map.name : "",
       gameVersion: artifact.meta ? artifact.meta.gameVersion : "",
@@ -2198,6 +2230,15 @@
     return c;
   }
 
+  /** cumulative value-normalized damage dealt by a team at time tm:
+   *  model.dmgStats[team] = {n, t, v} cumulative rows (0 before the first) */
+  function dmgAt(track, tm) {
+    if (!track) return 0;
+    let v = 0;
+    for (let i = 0; i < track.n && track.t[i] <= tm; i++) v = track.v[i];
+    return v;
+  }
+
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
@@ -2206,6 +2247,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt,
+    engAt, stockAt, dmgAt,
   };
 })(typeof window !== "undefined" ? window : globalThis);
