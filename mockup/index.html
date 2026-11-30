@@ -693,11 +693,11 @@ function profDone(){
 function profUI(){
   var now=performance.now();
   if(now-PROF.uiT<700)return;
+  var spans=Math.max(1,now-PROF.uiT);   /* wall time covered by this window */
   PROF.uiT=now;
   var el=document.getElementById("perf");
   if(!el)return;
   var names=Object.keys(PROF.agg);
-  var spans=Math.max(1,now-PROF.uiT);   /* wall time covered by this window */
   var dps=PROF.frames*1000/spans;       /* drawn frames per second */
   var tps=PROF.ticks*1000/spans;        /* rAF loop ticks per second */
   if(!names.length){
