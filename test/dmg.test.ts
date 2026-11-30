@@ -31,10 +31,10 @@ function syntheticSnapshot() {
 test("dmg: widget rows pack into DMG and dmgAt reads the cumulative timeline", async () => {
   const snap = syntheticSnapshot();
   // team 0 lands 1500 value-damage by frame 600, then 300 more by 1200;
-  // team 1 lands 900 by frame 1500
-  ingestLine(snap, 'ZKR {"t":"dmg","p":[[0,600,1500.00],[1,600,0.00]]}');
-  ingestLine(snap, 'ZKR {"t":"dmg","p":[[0,1200,1800.00]]}');
-  ingestLine(snap, 'ZKR {"t":"dmg","p":[[0,1800,1800.00],[1,1800,900.00]]}');
+  // team 1 lands 900 by frame 1500; EMP damage rides in a 4th field
+  ingestLine(snap, 'ZKR {"t":"dmg","p":[[0,600,1500.00,400.00],[1,600,0.00,0.00]]}');
+  ingestLine(snap, 'ZKR {"t":"dmg","p":[[0,1200,1800.00,400.00]]}');
+  ingestLine(snap, 'ZKR {"t":"dmg","p":[[0,1800,1800.00,1100.00],[1,1800,900.00,0.00]]}');
   const zkr = buildZkrFromResim(snap, { projectiles: "heavy" });
   const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(zkr))));
   assert.ok(model.dmgStats, "dmgStats attached");
@@ -46,4 +46,7 @@ test("dmg: widget rows pack into DMG and dmgAt reads the cumulative timeline", a
   // a team with no rows reads 0
   assert.equal(ZkrReplay.dmgAt(null, 30), 0);
   assert.equal(ZkrReplay.dmgAt(model.dmgStats[2], 30), 0);
+  // the EMP track rides along (not in the stats table; game awards read it)
+  const e0 = model.dmgStats[0].e;
+  assert.deepEqual([e0[0], e0[2]], [400, 1100]);
 });

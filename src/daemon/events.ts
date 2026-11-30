@@ -80,12 +80,15 @@ export interface StockRecord {
 }
 
 /** cumulative value-normalized damage per team, emitted once a second:
- *  raw damage scaled by the victim's cost/health ratio */
+ *  raw damage scaled by the victim's cost/health ratio, overkill clamped
+ *  to the hp the victim had left; emp tracks paralyzer damage separately */
 export interface DmgRecord {
   team: number;
   frame: number;
-  /** cumulative value-damage since battle start (metal) */
+  /** cumulative clamped value-damage since battle start (metal) */
   cum: number;
+  /** cumulative EMP (paralyzer) value-damage, for the game awards */
+  emp: number;
 }
 
 export interface PosSample {
@@ -405,11 +408,11 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
     }
     case "dmg": {
       // cumulative value-normalized damage, batched by the widget once a
-      // second: p = [[team, frame, cum], ...]
+      // second: p = [[team, frame, cumDmg, empDmg], ...]
       const rows = (snap.dmg ??= []);
-      for (const row of (ev["p"] ?? []) as Array<[number, number, number]>) {
+      for (const row of (ev["p"] ?? []) as Array<[number, number, number, number?]>) {
         if (!Array.isArray(row) || row.length < 3) continue;
-        rows.push({ team: num(row[0], -1), frame: num(row[1], 0), cum: num(row[2], 0) });
+        rows.push({ team: num(row[0], -1), frame: num(row[1], 0), cum: num(row[2], 0), emp: num(row[3], 0) });
       }
       return;
     }

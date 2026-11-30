@@ -661,17 +661,18 @@
   }
 
   /* cumulative value-normalized damage per team ("Dmg dealt"):
-     [n u32][per record: frame u32, team u8, cum f32] */
+     [n u32][per record: frame u32, team u8, cum f32, emp f32] */
   function decodeDmg(dv) {
     const n = dv.getUint32(0, true);
-    const t = new Float32Array(n), team = new Uint8Array(n), cum = new Float32Array(n);
+    const t = new Float32Array(n), team = new Uint8Array(n), cum = new Float32Array(n), emp = new Float32Array(n);
     let o = 4;
     for (let i = 0; i < n; i++) {
       t[i] = dv.getUint32(o, true) / 30; o += 4;
       team[i] = dv.getUint8(o, true); o += 1;
       cum[i] = dv.getFloat32(o, true); o += 4;
+      emp[i] = dv.getFloat32(o, true); o += 4;
     }
-    return { records: { n, t, team, cum } };
+    return { records: { n, t, team, cum, emp } };
   }
 
   async function parse(buf) {
@@ -2096,19 +2097,20 @@
       engagements,
       ENGAGE_TTL,
       /* cumulative value-normalized damage per team: dmgStats[team] =
-         {n, t, v} — rows already cumulative, read with dmgAt() */
+         {n, t, v, e} — rows already cumulative; v read with dmgAt(),
+         e is the parallel EMP track (kept for the game awards) */
       dmgStats: (() => {
         const m = new Map();
         const dr = artifact.dmg ? artifact.dmg.records : null;
         if (dr) for (let i = 0; i < dr.n; i++) {
           let list = m.get(dr.team[i]);
           if (!list) { list = []; m.set(dr.team[i], list); }
-          list.push([dr.t[i], dr.cum[i]]);
+          list.push([dr.t[i], dr.cum[i], dr.emp[i]]);
         }
         const out = {};
         for (const [team, list] of m) {
           list.sort((a, b) => a[0] - b[0]);
-          out[team] = { n: list.length, t: Float32Array.from(list, (r) => r[0]), v: Float32Array.from(list, (r) => r[1]) };
+          out[team] = { n: list.length, t: Float32Array.from(list, (r) => r[0]), v: Float32Array.from(list, (r) => r[1]), e: Float32Array.from(list, (r) => r[2]) };
         }
         return out;
       })(),

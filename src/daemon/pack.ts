@@ -386,10 +386,10 @@ function encodeStockpile(snap: SnapshotData): Uint8Array {
 }
 
 /** cumulative value-normalized damage per team, sorted by frame:
- *  [count u32][[frame u32][team u8][cum f32]] - 9 bytes per record */
+ *  [count u32][[frame u32][team u8][cum f32][emp f32]] - 13 bytes per record */
 function encodeDmg(snap: SnapshotData): Uint8Array {
   const sorted = [...(snap.dmg ?? [])].sort((a, b) => a.frame - b.frame || a.team - b.team);
-  const out = new Uint8Array(4 + sorted.length * 9);
+  const out = new Uint8Array(4 + sorted.length * 13);
   const dv = new DataView(out.buffer);
   dv.setUint32(0, sorted.length, true);
   let o = 4;
@@ -397,6 +397,7 @@ function encodeDmg(snap: SnapshotData): Uint8Array {
     dv.setUint32(o, r.frame, true); o += 4;
     dv.setUint8(o, Math.max(0, Math.min(255, r.team))); o += 1;
     dv.setFloat32(o, r.cum, true); o += 4;
+    dv.setFloat32(o, r.emp, true); o += 4;
   }
   return out;
 }

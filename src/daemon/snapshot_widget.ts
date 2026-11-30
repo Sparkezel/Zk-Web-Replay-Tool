@@ -67,8 +67,14 @@ local lastStock = {}
 -- victim's cost/health ratio (a 1500 dmg hit on a 3000 hp / 3000m unit
 -- counts 1500; on a 300m / 3000 hp unit it counts 150). Emitted once a
 -- second as cumulative per-team rows - the stats grid reads a timeline.
+-- empByTeam mirrors it for EMP (paralyzer) damage only - excluded from
+-- the stats table, kept for the game awards. lastHealth is the last
+-- observed hp pool per unit (prior damage events + the 1 s poll) so
+-- overkill clamps against what the victim actually had left.
 local dmgByTeam = {}
+local empByTeam = {}
 local lastDmg = {}
+local lastHealth = {}
 
 -- live per-unit states (slow/EMP/disarm/fire): last-emitted snapshot per
 -- unit for sparsity, plus the overflow rows for the current probe (the
@@ -281,6 +287,7 @@ end
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
   lastStates[unitID] = nil
   lastStock[unitID] = nil
+  lastHealth[unitID] = nil
   if excludedDefIDs[unitDefID] then excludedUnitIDs[unitID] = nil return end
   -- a hit in this frame (or the one before) is the killing blow; anything
   -- older is not (self-destruct, reclaim and morph deaths get -1)
@@ -398,7 +405,12 @@ function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
                             weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
   -- value-normalized damage accumulation (the stats grid's "Dmg dealt"):
   -- recorded for EVERY damaging weapon, before the engagement-arrow
-  -- filters below - artillery and silo missiles deal value too
+  -- filters below - artillery and silo missiles deal value too.
+  -- EMP (paralyzer) ticks are EXCLUDED here but tracked separately in
+  -- empByTeam - game awards lean on them, the stats table must not.
+  -- Overkill is clamped: a hit can never deal more value than the hp the
+  -- victim had left (mirrors "value destroyed", keeps the column
+  -- reconcilable with "Value killed")
   if damage ~= nil and damage > 0 then
     local vd = UnitDefs[unitDefID]
     local hp = vd and vd.health or 0
@@ -409,7 +421,23 @@ function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
         at = Spring.GetUnitTeam(attackerID)
       end
       if at ~= nil and at >= 0 then
-        dmgByTeam[at] = (dmgByTeam[at] or 0) + damage * (cost / hp)
+        if paralyzer then
+          -- EMP damage: excluded from the stats table, tracked separately
+          -- for the game awards (a stunner's contribution is real, just
+          -- not destruction)
+          empByTeam[at] = (empByTeam[at] or 0) + damage * (cost / hp)
+        else
+          -- overkill clamp: credit at most the hp the victim had LEFT.
+          -- GetUnitHealth is POST-hit (a killing blow reads 0), so the
+          -- pre-hit pool comes from last observed health: prior damage
+          -- events keep it exact, and the 1 s poll catches regen/heals
+          -- between fights. Untracked victims clamp at max health
+          local preHit = lastHealth[unitID] or hp
+          local effective = math.min(damage, preHit)
+          local post = Spring.GetUnitHealth(unitID)
+          lastHealth[unitID] = post ~= nil and math.max(0, post) or math.max(0, preHit - effective)
+          dmgByTeam[at] = (dmgByTeam[at] or 0) + effective * (cost / hp)
+        end
       end
     end
   end
@@ -504,24 +532,41 @@ local function pollStockpiles(units, frame)
 end
 
 -- 1-second damage poll: one batched row per second carrying every team
--- whose cumulative value-damage changed (rows are [team, frame, cum])
+-- whose cumulative changed; rows are [team, frame, cumDmg, empDmg] -
+-- the table column reads cumDmg, the game awards also get empDmg
 local function pollDamage(frame)
   local rows, len = {}, 0
-  for team, cum in pairs(dmgByTeam) do
-    local q = math.floor(cum * 100 + 0.5) / 100
-    if lastDmg[team] ~= q then
-      lastDmg[team] = q
-      local row = "[" .. team .. "," .. frame .. "," .. string.format("%.2f", q) .. "]"
-      if len + #row + 1 > 2048 then
-        emit('{"t":"dmg","p":[' .. table.concat(rows, ",") .. ']}')
-        rows, len = {}, 0
+  for team = 0, 63 do
+    local cum = dmgByTeam[team]
+    local emp = empByTeam[team]
+    if cum ~= nil or emp ~= nil then
+      cum = math.floor((cum or 0) * 100 + 0.5) / 100
+      emp = math.floor((emp or 0) * 100 + 0.5) / 100
+      local last = lastDmg[team]
+      if last == nil or last[1] ~= cum or last[2] ~= emp then
+        lastDmg[team] = { cum, emp }
+        local row = "[" .. team .. "," .. frame .. "," .. string.format("%.2f", cum) .. "," .. string.format("%.2f", emp) .. "]"
+        if len + #row + 1 > 2048 then
+          emit('{"t":"dmg","p":[' .. table.concat(rows, ",") .. ']}')
+          rows, len = {}, 0
+        end
+        rows[#rows + 1] = row
+        len = len + #row + 1
       end
-      rows[#rows + 1] = row
-      len = len + #row + 1
     end
   end
   if #rows > 0 then
     emit('{"t":"dmg","p":[' .. table.concat(rows, ",") .. ']}')
+  end
+end
+
+-- health snapshot for the overkill clamp: one GetUnitHealth per unit per
+-- second catches regen and nanoframe builds between damage events
+local function pollHealths(units)
+  for i = 1, #units do
+    local uid = units[i]
+    local h = Spring.GetUnitHealth(uid)
+    if h ~= nil then lastHealth[uid] = h end
   end
 end
 
@@ -646,6 +691,7 @@ function widget:GameFrame(frame)
   if frame % 30 == 0 then pollWreckFeatures() end
   local units = Spring.GetAllUnits()
   if frame % 30 == 0 then pollStockpiles(units, frame) end
+  if frame % 30 == 0 then pollHealths(units) end
   if frame % 30 == 0 then pollDamage(frame) end
   -- pos rows are CHUNKED into several short lines per probe: the engine
   -- hard-caps a single console line near 32 KB, and a large battle with
