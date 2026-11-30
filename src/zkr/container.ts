@@ -57,6 +57,7 @@ export const SECTION = {
   METALSPOT: "MESP",
   STATES: "STAT",
   STOCKPILE: "STCK",
+  DAMAGE: "DMG",
   CHAT: "CHAT",
   MAPDRAW: "DRAW",
   MACRO: "MACR",

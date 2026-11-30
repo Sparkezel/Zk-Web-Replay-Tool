@@ -181,10 +181,10 @@
 
       <!-- ====== units per player (live during playback) ====== -->
       <div class="panel">
-        <h2>Units per player</h2>
+        <h2>Game stats</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
-          <table class="team-table" style="min-width:520px">
-            <tr><th></th><th>Player</th><th class="num">Combat value</th><th class="num">Economy value</th><th class="num">Other value</th><th class="num">Total units</th><th class="num">Units lost</th><th class="num">Value lost</th></tr>
+          <table class="team-table" style="min-width:560px">
+            <tr><th></th><th>Player</th><th class="num">Total value</th><th class="num">Combat value</th><th class="num">Economy value</th><th class="num">Other value</th><th class="num">Total units</th><th class="num">Units lost</th><th class="num">Value lost</th><th class="num">Value killed</th><th class="num">Dmg dealt</th></tr>
             <tbody id="unitCounts"></tbody>
           </table>
         </div>
@@ -612,6 +612,28 @@ function buildArtifactModel(artifact){
     idx.forEach(function(i){c++;v+=d.v[i];times.push(d.t[i]);cnt.push(c);val.push(v);});
     losses[t]={times:times,cnt:cnt,val:val};
   });
+  /* value killed per team: the mirror of the loss column — every recorded
+     death with a killer credits the killer's team with the victim's
+     invested-at-death value (same nanoframe rule as the loss column).
+     Launched silo missiles and carrier drones stay excluded so the two
+     columns mirror. Morph victims never qualify (no killer). */
+  var killedByTeam={};
+  units.forEach(function(u){
+    if(u.died<=0||u.launched||u.drone)return;
+    if(u.killer===undefined||u.killer<0)return;
+    var ku=unitById[u.killer];if(!ku||ku.t===undefined)return;
+    var d=killedByTeam[ku.t]||(killedByTeam[ku.t]={t:[],v:[]});
+    d.t.push(u.died);
+    d.v.push(u.metalValue>0?u.metalValue*(u.bdEnd===undefined?1:u.bdEnd):0);
+  });
+  var killStats={};
+  Object.keys(killedByTeam).forEach(function(t){
+    var d=killedByTeam[t];
+    var idx=d.t.map(function(_,i){return i}).sort(function(a,b){return d.t[a]-d.t[b]});
+    var times=[],val=[],v=0;
+    idx.forEach(function(i){v+=d.v[i];times.push(d.t[i]);val.push(v);});
+    killStats[t]={times:times,val:val};
+  });
   var wrecks=m.wrecks||[];
   return {units:units,projectiles:projectiles,feedData:m.feedData,
     ecoPts:m.ecoPts,blobs:blobs,winner:m.winner,winnerLabel:m.winnerLabel,
@@ -636,6 +658,7 @@ function buildArtifactModel(artifact){
     unitById:unitById,
     wrecks:wrecks,
     unitStats:losses,
+    killStats:killStats,
     wreckZones:clusterWrecks(wrecks,m.mapW||16384,m.mapH||16384),
     END:m.END||1516,synthetic:false,
     links:m.links,
@@ -699,11 +722,11 @@ function profDone(){
 function profUI(){
   var now=performance.now();
   if(now-PROF.uiT<700)return;
+  var spans=Math.max(1,now-PROF.uiT);   /* wall time covered by this window */
   PROF.uiT=now;
   var el=document.getElementById("perf");
   if(!el)return;
   var names=Object.keys(PROF.agg);
-  var spans=Math.max(1,now-PROF.uiT);   /* wall time covered by this window */
   var dps=PROF.frames*1000/spans;       /* drawn frames per second */
   var tps=PROF.ticks*1000/spans;        /* rAF loop ticks per second */
   if(!names.length){
@@ -1998,6 +2021,19 @@ function lossStatsAt(model,team,tm){
   while(lo<hi){var mid=(lo+hi+1)>>1;if(d.times[mid]<=tm)lo=mid;else hi=mid-1;}
   return {n:d.cnt[lo],v:d.val[lo]};
 }
+/* cumulative value killed by a team at tm (same shape as lossStatsAt) */
+function killStatsAt(model,team,tm){
+  var d=model.killStats&&model.killStats[team];
+  if(!d||!d.times.length)return {v:0};
+  var lo=0,hi=d.times.length-1;
+  if(tm<d.times[0])return {v:0};
+  while(lo<hi){var mid=(lo+hi+1)>>1;if(d.times[mid]<=tm)lo=mid;else hi=mid-1;}
+  return {v:d.val[lo]};
+}
+/* cumulative value-normalized damage dealt by a team at tm (DMG section) */
+function dmgStatsAt(model,team,tm){
+  return {v:ZkrReplay.dmgAt(model.dmgStats&&model.dmgStats[team],tm)};
+}
 function renderUnitStats(model,live,tm){
   var el=document.getElementById("unitCounts");
   if(!el)return;
@@ -2021,10 +2057,13 @@ function renderUnitStats(model,live,tm){
   var rows=teams.map(function(t){
     var st=live[t]||{n:0,combat:0,econ:0,other:0};
     var ls=model.synthetic?{n:0,v:0}:lossStatsAt(model,t,tm);
-    return {team:t,combat:st.combat,econ:st.econ,other:st.other,n:st.n,lost:ls.n,lostVal:ls.v};
+    var ks=model.synthetic?{v:0}:killStatsAt(model,t,tm);
+    var ds=model.synthetic?{v:0}:dmgStatsAt(model,t,tm);
+    return {team:t,combat:st.combat,econ:st.econ,other:st.other,n:st.n,lost:ls.n,lostVal:ls.v,
+      total:st.combat+st.econ+st.other,killedVal:ks.v,dmgVal:ds.v};
   });
-  var cols=["combat","econ","other","n","lost","lostVal"];
-  var invert={lost:1,lostVal:1};
+  var cols=["total","combat","econ","other","n","lost","lostVal","killedVal","dmgVal"];
+  var invert={lost:1,lostVal:1}; /* killedVal: most destroyed = best, not inverted */
   var min={},max={};
   cols.forEach(function(c){
     min[c]=Infinity;max[c]=-Infinity;

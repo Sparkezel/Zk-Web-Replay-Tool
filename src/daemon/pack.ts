@@ -385,6 +385,23 @@ function encodeStockpile(snap: SnapshotData): Uint8Array {
   return out;
 }
 
+/** cumulative value-normalized damage per team, sorted by frame:
+ *  [count u32][[frame u32][team u8][cum f32][emp f32]] - 13 bytes per record */
+function encodeDmg(snap: SnapshotData): Uint8Array {
+  const sorted = [...(snap.dmg ?? [])].sort((a, b) => a.frame - b.frame || a.team - b.team);
+  const out = new Uint8Array(4 + sorted.length * 13);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, sorted.length, true);
+  let o = 4;
+  for (const r of sorted) {
+    dv.setUint32(o, r.frame, true); o += 4;
+    dv.setUint8(o, Math.max(0, Math.min(255, r.team))); o += 1;
+    dv.setFloat32(o, r.cum, true); o += 4;
+    dv.setFloat32(o, r.emp, true); o += 4;
+  }
+  return out;
+}
+
 const PROJ_CLASS_NAME: Record<number, string> = {
   0: "dropped", 1: "beam", 2: "artillery", 3: "nuke", 4: "missile", 5: "interceptor",
 };
@@ -462,6 +479,11 @@ export function buildZkrFromResim(snap: SnapshotData, opts: PackOptions = {}): U
   // meteors); absent on artifacts recorded before the widget's stk rows
   if ((snap.stockpile?.length ?? 0) > 0) {
     secs.push({ id: SECTION.STOCKPILE, version: 1, payload: encodeStockpile(snap), codec });
+  }
+  // cumulative value-normalized damage per team ("Dmg dealt"); absent on
+  // artifacts recorded before the widget's dmg rows
+  if ((snap.dmg?.length ?? 0) > 0) {
+    secs.push({ id: SECTION.DAMAGE, version: 1, payload: encodeDmg(snap), codec });
   }
   // commanded targets of sent strategic missiles — absent until the
   // resim that grew the widget's ptgt lines; harmless to skip when empty

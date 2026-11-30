@@ -26,7 +26,7 @@ Design basis: barreplay (mabn) sectioned-artifact format, adapted to Zero-K.
 | `D` | map drawings | on |
 | `MACRO` | joins/leaves/pauses/resigns/team-died, game-over | on |
 | `ECO` | per-team economy timeline (15 s cadence, from demo team-stats) | on |
-| `DMG` | damage matrix + per-unit lifetime totals | off |
+| `DMG` | cumulative value-normalized damage per team ("Dmg dealt"), 1 s rows | on |
 | `VIS` | per-team LOS/radar visibility per unit | off |
 
 ## A. Identity & metadata (`META`/`ROSTER`)
@@ -124,6 +124,29 @@ recording with zero movement — so the incoming-strike circle anchors at
 the recorded target, never at the intercept point.
 
 Explosion markers for area weapons (weaponDefID + position): on.
+
+## D. Damage (`DMG`)
+
+Cumulative value-normalized damage per team, emitted once a second by the
+widget and packed as `[count u32][[frame u32][team u8][cum f32][emp f32]]`
+rows (already cumulative — the viewer binary-searches the timeline).
+
+**Value normalization:** raw damage is scaled by the victim's
+`metalCost / health` ratio, so damage reads in *metal terms* — a 1500 dmg
+hit on a 3000 hp / 3000 m unit counts 1500, on a 300 m / 3000 hp unit it
+counts 150. Recorded for every damaging weapon (including artillery and
+silo missiles), attacker-team credited.
+
+**EMP (paralyzer) damage** is EXCLUDED from the `cum` column and tracked
+in a parallel `emp` column — the stats table never shows it, but the game
+awards (reclaim / damage / stun contributions) read it.
+
+**Overkill clamp:** a hit can never credit more value than the hp the
+victim had left. `GetUnitHealth` is post-hit (a killing blow reads 0), so
+the pre-hit pool comes from the widget's per-unit last-observed health:
+prior damage events keep it exact, a 1 s poll catches regen and
+nanoframe builds between fights, and untracked victims clamp at max
+health. This keeps the column reconcilable with `Value killed`.
 
 ## D. Macro events (`C`/`D`/`MACRO`)
 
