@@ -127,9 +127,11 @@
   .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
   .uarm{position:relative;display:inline-block;margin:1px 3px 1px 0;cursor:help}
-  .uarm img{width:27px;height:31px;display:block;border-radius:3px;background:#14181a}
-  .uarm-n{display:inline-block;width:27px;height:31px;font-size:9px;color:var(--dim);
-    background:#14181a;border-radius:3px;text-align:center;line-height:31px;overflow:hidden}
+  /* the game draws its 96x96 unitpics stretched to ~1:0.79 (width x height,
+     - gui_chili_selections_and_cursortip.lua GetMultiIconScale), so we do too */
+  .uarm img{width:31px;height:25px;object-fit:fill;display:block;border-radius:3px;background:#14181a}
+  .uarm-n{display:inline-block;width:31px;height:25px;font-size:9px;color:var(--dim);
+    background:#14181a;border-radius:3px;text-align:center;line-height:25px;overflow:hidden}
   .uarm .cnt{position:absolute;right:1px;bottom:0;font-size:10.5px;font-weight:700;line-height:11px;
     text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 -1px 0 #000}
   .uarm .cnt .g{color:#54e35c}.uarm .cnt .r{color:#ff5b52}.uarm .cnt .sl{color:#cfd8dc}
@@ -1645,7 +1647,7 @@ function draw(model,tm){profSeg("backdrop");
          drives it) */
       if(selDead)cx.filter="grayscale(1)";
       var pim=SEL.def?ZkrReplay.unitPicFor(SEL.def):null;
-      if(pim&&pim.complete&&pim.naturalWidth)cx.drawImage(pim,bx+8*DPR,by+8*DPR,30*DPR,34*DPR);
+      if(pim&&pim.complete&&pim.naturalWidth)cx.drawImage(pim,bx+8*DPR,by+8*DPR,36*DPR,28*DPR);
       else{
         var im=SEL.icon?ZkrReplay.iconFor(SEL.icon):null;
         if(im&&im.complete&&im.naturalWidth)cx.drawImage(im,bx+8*DPR,by+8*DPR,28*DPR,28*DPR);
