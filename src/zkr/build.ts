@@ -73,15 +73,10 @@ export function buildMacroSection(demo: ParsedDemo): Uint8Array {
 export function buildEcoSection(demo: ParsedDemo): Uint8Array {
   const teams: Array<{ team: number; stats: Array<Record<string, number>> }> = [];
   for (const [team, hist] of demo.teamStats) {
-    teams.push({
-      team,
-      stats: hist.map((t) => ({
-        frame: t.frame, metalProduced: t.metalProduced, energyProduced: t.energyProduced,
-        metalUsed: t.metalUsed, energyUsed: t.energyUsed,
-        damageDealt: t.damageDealt, damageReceived: t.damageReceived,
-        unitsDied: t.unitsDied, unitsKilled: t.unitsKilled,
-      })),
-    });
+    // every field the demo's team-stat stream carries (metal/energy
+    // produced-used-excess-received-sent, damage, unit counts) - the
+    // graph's metric selector and the probe readout pick from these
+    teams.push({ team, stats: hist.map((t) => ({ ...t })) });
   }
   return utf8(JSON.stringify({ teams, period: demo.header.teamStatPeriod }));
 }

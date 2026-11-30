@@ -1,0 +1,55 @@
+/**
+ * The stats graph expansion: every team-stat field travels in the ECO
+ * section (metric selector), ecoAt reads any metric at any probe time,
+ * and armyAt builds the per-def built/lost table at the probe.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+require("../mockup/replay.js");
+const ZkrReplay = globalThis.ZkrReplay;
+
+test("ecoAt: nearest team-stat row at or before the probe (15 s cadence)", () => {
+  const ts = { series: { metalProduced: [[0, 100], [15, 500], [30, 1200]], unitsKilled: [[0, 0], [15, 3], [30, 9]] } };
+  assert.deepEqual(
+    [0, 7, 15, 22, 30, 45].map((tm) => ZkrReplay.ecoAt(ts, "metalProduced", tm)),
+    [100, 100, 500, 500, 1200, 1200]);
+  assert.equal(ZkrReplay.ecoAt(ts, "metalExcess", 20), 0, "field the artifact lacks reads 0");
+  assert.equal(ZkrReplay.ecoAt(null, "metalProduced", 20), 0);
+});
+
+function unit(id: number, def: string, over: Record<string, unknown> = {}) {
+  return {
+    id, defID: id, def, name: def, t: 0, icon: def,
+    born: 1, died: -1,
+    track: { n: 1, t: [2], x: [0.5], y: [0], z: [0.5], hp: [255], bd: [255], fl: [0], sh: [255] },
+    ...over,
+  };
+}
+
+test("armyAt: built (alive + finished) and lost per def; exclusions mirror the loss column", () => {
+  const model = { units: [
+    unit(1, "tankraider"),                                       // alive, finished -> built
+    unit(2, "tankraider", { died: 60 }),                          // lost by 100
+    unit(3, "tankraider", { died: 200 }),                         // dies after the probe -> built
+    unit(4, "staticcon", { track: { n: 1, t: [2], x: [0.5], y: [0], z: [0.5], hp: [255], bd: [100], fl: [0], sh: [255] } }), // under construction
+    unit(5, "firefly", { drone: true, died: 50 }),                // drone: excluded
+    unit(6, "dyntracker_base1", { morph: true, died: 70 }),       // morph victim: excluded
+    unit(7, "tacnuke", { launched: true, died: 90 }),             // launched missile: excluded
+    unit(8, "tankraider", { t: 1, died: 80 }),                    // other team: excluded
+  ] };
+  const rows = ZkrReplay.armyAt(model, 0, 100);
+  const raiders = rows.find((r: { def: string }) => r.def === "tankraider");
+  assert.ok(raiders, "raider row exists");
+  assert.equal(raiders.built, 2, "alive finished (1, 3) count as built");
+  assert.equal(raiders.lost, 1, "the frame-60 death counts as lost");
+  // under-construction units are owned but not built - no row at all
+  assert.equal(rows.find((r: { def: string }) => r.def === "staticcon"), undefined);
+  assert.equal(rows.find((r: { def: string }) => r.def === "firefly"), undefined);
+  assert.equal(rows.find((r: { def: string }) => r.def === "tacnuke"), undefined);
+  // probe before anything was lost: lost column empty
+  const early = ZkrReplay.armyAt(model, 0, 30).find((r: { def: string }) => r.def === "tankraider");
+  assert.equal(early.lost, 0);
+});

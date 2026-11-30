@@ -223,13 +223,26 @@
 
       <!-- ====== economy ====== -->
       <div class="panel">
-        <h2>Economy over time (from demo team-stats)</h2>
+        <h2>Economy over time</h2>
         <div class="bd eco">
-          <canvas id="eco" width="760" height="56"></canvas>
-          <div class="legend">
-            <span><i style="background:var(--t1)"></i>Team 1 metal</span>
-            <span><i style="background:var(--t2)"></i>Team 2 metal</span>
+          <div style="display:flex;gap:10px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
+            <select id="ecoMetric" style="font-size:12px"></select>
+            <select id="ecoTeam" style="font-size:12px"></select>
+            <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
           </div>
+          <canvas id="eco" width="760" height="56" style="cursor:crosshair"></canvas>
+          <div class="legend" id="ecoLegend"></div>
+        </div>
+      </div>
+
+      <!-- ====== army at probe (unit pics from the selection box work) ====== -->
+      <div class="panel">
+        <h2>Army at probe</h2>
+        <div class="bd" style="padding:0;overflow-x:auto">
+          <table class="team-table" style="min-width:420px">
+            <tr><th></th><th>Unit</th><th class="num">Built</th><th class="num">Lost</th></tr>
+            <tbody id="armyRows"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1627,33 +1640,161 @@ function renderChat(model,tm){
   el.scrollTop=keep;
 }
 
-/* economy chart up to tm; artifact ecoPts: [{team,pts:[[s,val]..]}], synthetic: [[s,t1,t2]] */
+/* economy chart up to tm; metric picked by the #ecoMetric selector over
+   the artifact's full team-stat record (metal produced by default), drawn
+   to a seeking probe: click/drag on the canvas seeks the replay, the
+   vertical line + dots mark the probe, and the readout lists the selected
+   team's tracked stats at that moment */
+var ECO_METRICS = [
+  ["metalProduced", "Metal produced"], ["metalUsed", "Metal used"], ["metalExcess", "Metal excess"],
+  ["energyProduced", "Energy produced"], ["energyUsed", "Energy used"],
+  ["damageDealt", "Damage dealt"], ["damageReceived", "Damage received"],
+  ["unitsProduced", "Units produced"], ["unitsDied", "Units died"], ["unitsKilled", "Units killed"],
+];
+var ECO_TEAM = 0; /* army-table + probe-readout team; graph click reselects */
+function ecoMetricName(){var s=document.getElementById("ecoMetric");return s?s.value:"metalProduced";}
 var ec=document.getElementById("eco"),ex=ec.getContext("2d");
 function drawEco(model,tm){
-  /* the history line to tm gains a couple of points per wall-minute: drawing
-     it every frame is pure waste. One stroke per whole second of replay time
-     looks identical — the eco is not a per-frame visual */
-  var bucket=Math.floor(tm);
+  /* the probe line must track seeks smoothly, so the redraw gate is
+     0.1 s of replay time (the old whole-second bucket froze the probe
+     between clicks); lines still redraw at most 10x/s */
+  var bucket=Math.floor(tm*10);
   if(ex._ecoBucket===bucket&&ex._ecoModel===model)return;
   ex._ecoBucket=bucket;ex._ecoModel=model;
   ex.clearRect(0,0,ec.width,ec.height);
+  var fld=ecoMetricName();
   var series=[];
-  if(model.ecoPts.length&&model.ecoPts[0].team!==undefined){
-    model.ecoPts.forEach(function(t){series.push({col:teamColor(t.team),pts:t.pts});});
+  if(model.ecoAll&&model.ecoAll.length){
+    model.ecoAll.forEach(function(t){series.push({team:t.team,col:teamColor(t.team),pts:(t.series&&t.series[fld])||[]});});
   }else{
     var flat=model.ecoPts;
     series.push({col:T_COLORS[0],pts:flat.map(function(p){return [p[0],p[1]]})});
     series.push({col:T_COLORS[1],pts:flat.map(function(p){return [p[0],p[2]]})});
   }
+  /* GLOBAL y-max across all series: the old per-series normalization made
+     each line fill the canvas height on its own, so relative strength
+     between teams read as meaningless slopes */
+  var mx=1e-9;
+  series.forEach(function(s){s.pts.forEach(function(p){if(p[1]>mx)mx=p[1]});});
+  var X=function(s){return s/model.END*ec.width};
   series.forEach(function(s){
-    var mx=1e-9;
-    s.pts.forEach(function(p){if(p[1]>mx)mx=p[1]});
-    ex.strokeStyle=s.col;ex.beginPath();
+    ex.strokeStyle=s.col;ex.lineWidth=1.4;ex.beginPath();
     s.pts.forEach(function(p){
       if(p[0]>tm)return;
-      var X=p[0]/model.END*ec.width,Y=ec.height-4-(ec.height-10)*(p[1]/mx);
-      if(X===0)ex.moveTo(X,Y);else ex.lineTo(X,Y);});
+      var px=X(p[0]),py=ec.height-4-(ec.height-10)*(p[1]/mx);
+      if(px===0)ex.moveTo(px,py);else ex.lineTo(px,py);});
     ex.stroke();});
+  ex.lineWidth=1;
+  /* seeking probe: vertical line at the current replay time + a dot per
+     series at its value right now */
+  var probeX=Math.min(ec.width,Math.max(0,X(tm)));
+  ex.strokeStyle="rgba(255,255,255,.55)";ex.beginPath();
+  ex.moveTo(probeX,0);ex.lineTo(probeX,ec.height);ex.stroke();
+  series.forEach(function(s){
+    if(!s.pts.length)return;
+    var v=ZkrReplay.ecoAt({series:(function(){var o={};o[fld]=s.pts;return o})()},fld,tm);
+    var py=ec.height-4-(ec.height-10)*(v/mx);
+    ex.fillStyle=s.col;
+    ex.beginPath();ex.arc(probeX,Math.max(3,Math.min(ec.height-3,py)),3,0,7);ex.fill();
+  });
+  renderEcoReadout(model,tm,fld);
+}
+function renderEcoReadout(model,tm,fld){
+  var el=document.getElementById("ecoProbe");if(!el)return;
+  if(!model.ecoAll||!model.ecoAll.length){el.textContent="";return;}
+  var t=(model.ecoAll.filter(function(x){return x.team===ECO_TEAM})[0])||model.ecoAll[0];
+  var parts=[];
+  [["metalProduced","metal"],["metalUsed","used"],["metalExcess","excess"],
+   ["damageDealt","dmg"],["unitsProduced","prod"],["unitsDied","died"],["unitsKilled","killed"]]
+  .forEach(function(pair){
+    parts.push(pair[1]+" "+fmtStat(ZkrReplay.ecoAt(t,pair[0],tm)));
+  });
+  el.textContent="@"+fmt(tm)+" "+(teamLabelOf(model,ECO_TEAM))+": "+parts.join(" · ");
+}
+
+/* click / drag on the graph = a seeking probe: x maps to replay time,
+   a click near a line selects that team for the readout + army table */
+(function(){
+  var seeking=false;
+  function seekAt(e){
+    if(!MODEL)return;
+    var rect=ec.getBoundingClientRect();
+    var fx=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
+    t=fx*MODEL.END;
+    document.getElementById("timeline").value=Math.min(t,MODEL.END);
+    /* clicking NEAR a line reselects that team — global y-max, same as
+       the draw, so the 12 px tolerance lands where the lines really are */
+    var fld=ecoMetricName();
+    var gmax=1e-9;
+    (MODEL.ecoAll||[]).forEach(function(ts){
+      (ts.series[fld]||[]).forEach(function(p){if(p[1]>gmax)gmax=p[1]});
+    });
+    if(gmax>1e-9){
+      var best=null,bd=12;
+      (MODEL.ecoAll||[]).forEach(function(ts){
+        var v=ZkrReplay.ecoAt(ts,fld,t);
+        var py=ec.height-4-(ec.height-10)*(v/gmax);
+        var dy=Math.abs((e.clientY-rect.top)*(ec.height/rect.height)-py);
+        if(dy<bd){bd=dy;best=ts.team;}
+      });
+      if(best!==null){ECO_TEAM=best;syncEcoTeam();}
+    }
+    drawFrame();
+  }
+  ec.addEventListener("pointerdown",function(e){seeking=true;seekAt(e);});
+  ec.addEventListener("pointermove",function(e){if(seeking)seekAt(e);});
+  window.addEventListener("pointerup",function(){seeking=false;});
+})();
+function syncEcoTeam(){
+  var s=document.getElementById("ecoTeam");if(!s)return;
+  if(s.value!==String(ECO_TEAM))s.value=String(ECO_TEAM);
+}
+function renderArmy(model,tm){
+  var el=document.getElementById("armyRows");if(!el)return;
+  /* same 0.5 s throttle as the stats grid: O(units) per rebuild */
+  var sig=Math.floor(tm*2)+":"+ECO_TEAM+":"+model.units.length;
+  if(el._armySig===sig)return;el._armySig=sig;
+  var rows=ZkrReplay.armyAt(model,ECO_TEAM,tm);
+  var html="";
+  rows.forEach(function(r){
+    var pic="";
+    if(r.icon){
+      var im=ZkrReplay.iconFor(r.icon);
+      if(im&&im.src)pic='<img src="'+im.src+'" style="width:20px;height:20px;vertical-align:middle">';
+    }
+    html+='<tr><td>'+pic+'</td><td>'+esc(r.name)+'</td>'+
+      '<td class="num">'+r.built+'</td><td class="num">'+r.lost+'</td></tr>';
+  });
+  el.innerHTML=html||'<tr><td colspan="4" style="color:#9fb0b8">no units yet</td></tr>';
+}
+/* the metric + team selectors: metrics are static, teams populate on
+   every model install (roster knows the real labels) */
+function initEcoControls(model){
+  var ms=document.getElementById("ecoMetric");
+  if(ms&&ms.options&&!ms.options.length){
+    ECO_METRICS.forEach(function(m){
+      var o=document.createElement("option");o.value=m[0];o.textContent=m[1];ms.appendChild(o);
+    });
+    ms.onchange=function(){ex._ecoBucket=-1;drawFrame();};
+  }
+  var ts=document.getElementById("ecoTeam");
+  if(ts){
+    ts.innerHTML="";
+    (model.teams||[]).forEach(function(team){
+      var o=document.createElement("option");o.value=String(team);
+      o.textContent=teamLabelOf(model,team);ts.appendChild(o);
+    });
+    if(!(model.teams||[]).some(function(x){return x===ECO_TEAM}))ECO_TEAM=(model.teams||[])[0]||0;
+    ts.value=String(ECO_TEAM);
+    ts.onchange=function(){ECO_TEAM=+ts.value;document.getElementById("armyRows")._armySig=null;drawFrame();};
+  }
+  var lg=document.getElementById("ecoLegend");
+  if(lg){
+    lg.innerHTML=(model.teams||[]).map(function(team){
+      return '<span><i style="background:'+teamColor(team)+'"></i>'+esc(teamLabelOf(model,team))+'</span>';
+    }).join("");
+  }
+  var el=document.getElementById("armyRows");if(el)el._armySig=null;
 }
 
 /* ================= playback loop ================= */
@@ -1670,7 +1811,7 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);profDone();profUI();}
 var last=performance.now();
 /* frame governor: the rAF loop is what taxes weak CPUs.
    - paused and the time not moved (no seek): nothing changed, draw nothing —
@@ -1911,6 +2052,7 @@ function installModel(model){
      on every model, so without this it keeps the previous replay's rows
      until the first seek */
   ["feed","chat","unitCounts"].forEach(function(id){var el=document.getElementById(id);if(el){el._sig=null;el._statSig=null;}});
+  initEcoControls(model);
   /* fx art re-resolves on every artifact load: an SVG dropped into
      mockup/fx/ shows up after the next replay switch, no hard refresh */
   fxCACHE={};

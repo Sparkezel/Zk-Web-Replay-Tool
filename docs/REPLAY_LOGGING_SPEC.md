@@ -25,7 +25,7 @@ Design basis: barreplay (mabn) sectioned-artifact format, adapted to Zero-K.
 | `C` | chat (parsed straight from demo stream) | on |
 | `D` | map drawings | on |
 | `MACRO` | joins/leaves/pauses/resigns/team-died, game-over | on |
-| `ECO` | per-team economy timeline (15 s cadence, from demo team-stats) | on |
+| `ECO` | per-team economy timeline at the demo's team-stat cadence (15 s), ALL team-stat fields (metal/energy produced-used-excess-received-sent, damage, unit counts) — the graph's metric selector reads them all | on |
 | `DMG` | cumulative value-normalized damage per team ("Dmg dealt"), 1 s rows | on |
 | `VIS` | per-team LOS/radar visibility per unit | off |
 
