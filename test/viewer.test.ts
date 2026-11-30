@@ -1538,3 +1538,32 @@ test("commander morph chain: name keeps the chassis + level, kills accumulate ac
   assert.equal(base.kills, 1, "the pre-morph stage keeps its own kills");
   assert.equal(base.killLog!.t.length, 1, "and only its own log");
 });
+
+test("commander portraits: every morph stage resolves to the chassis unit pic", async () => {
+  const snap = syntheticSnapshot();
+  snap.unitDefs.set(30, { defID: 30, name: "c77_base", humanName: "Bob", metalCost: 1100, health: 3000, canMove: true, iconType: "commander1" });
+  snap.unitDefs.set(31, { defID: 31, name: "dynstrike1_00", humanName: "dynstrike1", metalCost: 1100, health: 3400, canMove: true, iconType: "commander1" });
+  // Bob's profile base comm morphs into its Strike level-1 def at frame 900
+  snap.units.set(30, { unitID: 30, defID: 30, samples: [
+    { frame: 6, x: 2048, z: 4096, hp: 255, build: 255 },
+    { frame: 894, x: 2048, z: 4096, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 30, int1: 30, int2: 0, int3: -1 });
+  snap.events.push({ kind: "death", frame: 900, unitID: 30, int1: -1, int2: 0, int3: -1 });
+  snap.units.set(31, { unitID: 31, defID: 31, samples: [
+    { frame: 900, x: 2048, z: 4096, hp: 255, build: 255 },
+    { frame: 2700, x: 2048, z: 4096, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 900, unitID: 31, int1: 31, int2: 0, int3: -1 });
+  const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(buildZkrFromResim(snap, { projectiles: "heavy" })))));
+  assert.equal(model.units.find((u: any) => u.id === 31)!.morph, false, "the level-1 stage is the morph target");
+  // chassis-bearing defs resolve by name at any level
+  assert.equal(ZkrReplay.unitPicKeyFor("dynstrike5_99"), "commstrike");
+  assert.equal(ZkrReplay.unitPicKeyFor("dynsupport1_000"), "commsupport");
+  assert.equal(ZkrReplay.unitPicKeyFor("dyntrainer_assault_base"), "commassault");
+  // the profile base (no chassis in its name) picks it up from its morph target
+  assert.equal(ZkrReplay.unitPicKeyFor("c77_base"), "commstrike", "profile base resolves through the morph chain");
+  // regular defs are untouched
+  assert.equal(ZkrReplay.unitPicKeyFor("fencer"), "fencer");
+  assert.equal(ZkrReplay.unitPicKeyFor(undefined), undefined);
+});

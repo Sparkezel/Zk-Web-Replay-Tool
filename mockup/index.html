@@ -1965,15 +1965,27 @@ function renderArmy(model,tm){
     html+='<div class="army-p"><span class="p-nick" style="color:'+teamColor(team)+'">'+
       esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
     rows.forEach(function(r){
-      /* the 9:11 build pic the selection box shows; radar icon only when
-         the game ships no pic for the def (dynamic commanders) */
-      var src="";
+      /* the 9:11 build pic the selection box shows; a def the game ships
+         no pic for (and the radar icon exists for) degrades on load
+         error instead of rendering a broken image - data-fb swaps in the
+         radar icon once, then gives up */
       var pic=ZkrReplay.unitPicFor(r.def);
-      if(pic&&pic.src)src=pic.src;
-      else if(r.icon){var im=ZkrReplay.iconFor(r.icon);if(im&&im.src)src=im.src;}
+      var psrc=pic&&pic.src?pic.src:"";
+      var fsrc="";
+      if(r.icon){var im=ZkrReplay.iconFor(r.icon);if(im&&im.src)fsrc=im.src;}
+      var inner;
+      if(psrc&&psrc!==fsrc){
+        inner='<img src="'+psrc+'" alt="" data-fb="'+fsrc+'"'+
+          ' onerror="var f=this.getAttribute(\'data-fb\');if(f){this.removeAttribute(\'data-fb\');this.src=f;}">';
+      }else if(psrc){
+        inner='<img src="'+psrc+'" alt="">';
+      }else if(fsrc){
+        inner='<img src="'+fsrc+'" alt="">';
+      }else{
+        inner='<span class="uarm-n">'+esc(r.name)+'</span>';
+      }
       var tip=esc(r.name)+" · "+r.built+" alive"+(r.lost>0?" · "+r.lost+" lost":"");
-      html+='<div class="uarm" title="'+tip.replace(/"/g,"&quot;")+'">'+
-        (src?'<img src="'+src+'" alt="">':'<span class="uarm-n">'+esc(r.name)+'</span>')+
+      html+='<div class="uarm" title="'+tip.replace(/"/g,"&quot;")+'">'+inner+
         '<span class="cnt">'+r.built+'</span></div>';
     });
     html+="</span></div>";
