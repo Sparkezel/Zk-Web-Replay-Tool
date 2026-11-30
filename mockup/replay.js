@@ -765,6 +765,12 @@
     /* tracks with no recorded spawn event — real units always get one, so a
        spawn-less track is an engine-side helper (the terraform-era defID-0
        crutches seen on the stress artifact); the units table drops them */
+    /* kills credited per unit: EVNT death rows carry the killer's unitID
+       in int1 (>= 0 = a real kill, -1 = environment/self) */
+    const killsByUnit = new Map();
+    for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+      if (r.kind === "death" && r.int1 >= 0) killsByUnit.set(r.int1, (killsByUnit.get(r.int1) ?? 0) + 1);
+    }
     const spawnedUnitIds = new Set();
     for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
       if (r.kind === "spawn") spawnedUnitIds.add(r.unitID);
@@ -1294,6 +1300,9 @@
         stock: stockByUnit.get(u.unitID) ?? null,
         /* stocked missile's humanName (silos): labels the stock counter */
         stockName: stockNameByUnit.get(u.unitID) ?? null,
+        /* kills credited to this unit: EVNT death rows carry the killer's
+           unitID in int1 (>= 0 = a real kill, -1 = environment/self) */
+        kills: killsByUnit.get(u.unitID) ?? 0,
         born: toSec(u.firstFrame),
         died: deathByUnit.has(u.unitID) ? toSec(deathByUnit.get(u.unitID)) : -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */

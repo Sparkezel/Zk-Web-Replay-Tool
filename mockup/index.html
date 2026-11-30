@@ -1496,6 +1496,33 @@ function draw(model,tm){profSeg("backdrop");
     }
   });
   cx.restore(); /* leave the world transform before the DOM-side updates */
+  /* ---- selected unit info box: fixed-size screen-space overlay ---- */
+  if(SEL){
+    var sp=SEL.posAt(tm);
+    if(sp){
+      var sx=lastFit.ox+VIEW.px+sp.x*lastFit.fw*VIEW.z;
+      var sy=lastFit.oy+VIEW.py+sp.y*lastFit.fh*VIEW.z;
+      var bw=190*DPR,bh=74*DPR;
+      var bx=Math.min(sx+14,Wc-bw-8),by=Math.max(8,Math.min(sy-bh/2,Hc-bh-8));
+      cx.fillStyle="rgba(0,0,0,.65)";
+      cx.fillRect(bx,by,bw,bh);
+      cx.strokeStyle="rgba(255,255,255,.25)";cx.lineWidth=1*DPR;
+      cx.strokeRect(bx,by,bw,bh);
+      var im=SEL.icon?ZkrReplay.iconFor(SEL.icon):null;
+      if(im&&im.complete&&im.naturalWidth)cx.drawImage(im,bx+8*DPR,by+8*DPR,28*DPR,28*DPR);
+      cx.font=(12*DPR)+"px system-ui,sans-serif";
+      cx.fillStyle="#ddd";cx.textAlign="left";cx.textBaseline="top";
+      cx.fillText(SEL.name||("Unit #"+SEL.id),bx+44*DPR,by+8*DPR);
+      cx.fillStyle="#9aa0a6";
+      cx.fillText(Math.round((SEL.metalValue>0?SEL.metalValue:SEL.metalCost||0)*(SEL.hpMax||1))+"m",bx+44*DPR,by+26*DPR);
+      cx.fillStyle="#ff4d4d";
+      cx.fillText("Kills: "+(SEL.kills||0),bx+44*DPR,by+44*DPR);
+      if(SEL.kills>=5){
+        cx.fillStyle="#ffd21f";
+        cx.fillText("Veteran",bx+44*DPR+cx.measureText("Kills: "+SEL.kills).width+12*DPR,by+44*DPR);
+      }
+    }
+  }
   profSeg("dom-stats");
   renderUnitStats(model,liveStats,tm);
   document.getElementById("frameInfo").textContent="frame "+Math.round(tm*30);
@@ -1770,6 +1797,31 @@ function zoomAt(sx,sy,factor){
   function endPtr(e){delete ptrs[e.pointerId];if(drag&&drag[0]===e.pointerId)drag=null;
     if(Object.keys(ptrs).length!==2)lastPinch=0;}
   cv.addEventListener("pointerup",endPtr);cv.addEventListener("pointercancel",endPtr);
+
+  /* ---- unit selection: tap picks, tap-empty clears, Escape clears ---- */
+  var SEL=null,selDown=null;
+  cv.addEventListener("pointerdown",function(e){
+    selDown=[e.clientX,e.clientY,performance.now()];
+  });
+  cv.addEventListener("pointerup",function(e){
+    if(!selDown)return;
+    var dx=e.clientX-selDown[0],dy=e.clientY-selDown[1],dt=performance.now()-selDown[2];
+    selDown=null;
+    /* a tap: short, and the pointer never travelled into a pan */
+    if(Math.hypot(dx,dy)>6||dt>400)return;
+    var fit=lastFit;if(!fit||!MODEL)return;
+    var p=cssToDevice(e.clientX,e.clientY),best=null,bd=1e9;
+    MODEL.units.forEach(function(u){
+      if(u.died>0&&t>=u.died)return;
+      var up=u.posAt(t);if(!up)return;
+      var ux=fit.ox+VIEW.px+up.x*fit.fw*VIEW.z,uy=fit.oy+VIEW.py+up.y*fit.fh*VIEW.z;
+      var d=Math.hypot(ux-p[0],uy-p[1]);
+      if(d<bd){bd=d;best=u;}
+    });
+    SEL=(best&&bd<=Math.max(16*DPR,best.r*VIEW.z+4*DPR))?best:null;
+    if(!playing)drawFrame();
+  });
+  window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
 })();
 
 /* hover tracking: the raw device-space pointer position, outside the drag
@@ -1782,6 +1834,31 @@ cv.addEventListener("pointermove",function(e){
   if(!playing)drawFrame();
 });
 cv.addEventListener("pointerleave",function(){PTR=null;if(!playing)drawFrame();});
+
+/* ---- unit selection (tap picks, tap-empty clears, Escape clears) ---- */
+var SEL=null,selDown=null;
+cv.addEventListener("pointerdown",function(e){
+  selDown=[e.clientX,e.clientY,performance.now()];
+});
+cv.addEventListener("pointerup",function(e){
+  if(!selDown)return;
+  var dx=e.clientX-selDown[0],dy=e.clientY-selDown[1],dt=performance.now()-selDown[2];
+  selDown=null;
+  /* a tap: short, and the pointer never travelled into a pan */
+  if(Math.hypot(dx,dy)>6||dt>400)return;
+  var fit=lastFit;if(!fit||!MODEL)return;
+  var p=cssToDevice(e.clientX,e.clientY),best=null,bd=1e9;
+  MODEL.units.forEach(function(u){
+    if(u.died>0&&t>=u.died)return;
+    var up=u.posAt(t);if(!up)return;
+    var ux=fit.ox+VIEW.px+up.x*fit.fw*VIEW.z,uy=fit.oy+VIEW.py+up.y*fit.fh*VIEW.z;
+    var d=Math.hypot(ux-p[0],uy-p[1]);
+    if(d<bd){bd=d;best=u;}
+  });
+  SEL=(best&&bd<=Math.max(16*DPR,best.r*VIEW.z+4*DPR))?best:null;
+  if(!playing)drawFrame();
+});
+window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
 
 function teamLabelOf(model,team){
   var n=model.teamNames&&model.teamNames[team];
