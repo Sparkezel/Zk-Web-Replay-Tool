@@ -36,7 +36,8 @@ test("armyAt: built (alive + finished) and lost per def; exclusions mirror the l
     unit(3, "tankraider", { died: 200 }),                         // dies after the probe -> built
     unit(4, "staticcon", { track: { n: 1, t: [2], x: [0.5], y: [0], z: [0.5], hp: [255], bd: [100], fl: [0], sh: [255] } }), // under construction
     unit(5, "firefly", { drone: true, died: 50 }),                // drone: excluded
-    unit(6, "dyntracker_base1", { morph: true, died: 70 }),       // morph victim: excluded
+    unit(6, "dyntracker_base1", { morph: true, died: 70 }),       // morph victim: alive until 70, its morph is no loss
+    unit(9, "dynassault1_00", { morph: true, died: 200 }),         // mid-morph commander: ALIVE at the 100 probe
     unit(7, "tacnuke", { launched: true, died: 90 }),             // launched missile: excluded
     unit(8, "tankraider", { t: 1, died: 80 }),                    // other team: excluded
   ] };
@@ -49,6 +50,14 @@ test("armyAt: built (alive + finished) and lost per def; exclusions mirror the l
   assert.equal(rows.find((r: { def: string }) => r.def === "staticcon"), undefined);
   assert.equal(rows.find((r: { def: string }) => r.def === "firefly"), undefined);
   assert.equal(rows.find((r: { def: string }) => r.def === "tacnuke"), undefined);
+  // the morph victim past its morph is neither built nor lost
+  assert.equal(rows.find((r: { def: string }) => r.def === "dyntracker_base1"), undefined);
+  // a MID-MORPH commander counts as built while alive (the regression:
+  // victims were skipped outright and whole commanders went missing)
+  const midmorph = rows.find((r: { def: string }) => r.def === "dynassault1_00");
+  assert.ok(midmorph, "the alive morph victim has a row");
+  assert.equal(midmorph!.built, 1);
+  assert.equal(midmorph!.lost, 0);
   // probe before anything was lost: lost column empty
   const early = ZkrReplay.armyAt(model, 0, 30).find((r: { def: string }) => r.def === "tankraider");
   assert.equal(early.lost, 0);

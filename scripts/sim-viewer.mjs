@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import "node:child_process";
 
-const artifact = process.argv[2] ?? "mockup/battle.zkr";
+const artifact = process.argv[2] ?? "mockup/battle4.zkr";
 
 // ---------- DOM stubs ----------
 function makeClassList() {
@@ -129,7 +129,7 @@ globalThis.fetch = (url) => {
   if (p.startsWith("fx/")) p = "mockup/" + p;
   let data;
   try {
-    data = readFileSync(p === "battle.zkr" ? artifact : p);
+    data = readFileSync(p === "battle4.zkr" ? artifact : p);
   } catch (e) {
     return Promise.resolve({ ok: false, status: 404,
       text: () => Promise.resolve(""), arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });

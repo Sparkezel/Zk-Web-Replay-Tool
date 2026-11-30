@@ -91,7 +91,7 @@ function pageRoster() {
 }
 function buildArtifact(dir: string): string {
   const zkr = buildZkrFromResim(pageSnapshot(), { projectiles: "heavy", posRate: 1, roster: pageRoster() });
-  const p = path.join(dir, "battle.zkr");
+  const p = path.join(dir, "battle4.zkr");
   writeFileSync(p, zkr);
   return p;
 }
@@ -234,7 +234,7 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   const artifact = buildArtifact(dir);
   const { byId, state } = await runPage(artifact);
 
-  assert.match(byId("chip").textContent, /rendering battle\.zkr \(\d+ units\)/,
+  assert.match(byId("chip").textContent, /rendering battle4\.zkr \(\d+ units\)/,
     `artifact model must load (simState says: ${byId("simState").textContent})`);
   assert.ok(state.calls > 1000, `canvas must do real drawing (got ${state.calls} calls)`);
   assert.ok(state.raf.length > 0, "the rAF loop must keep scheduling frames");

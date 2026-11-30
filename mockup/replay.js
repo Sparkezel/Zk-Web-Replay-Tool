@@ -2643,10 +2643,15 @@
     };
     for (const u of model.units) {
       if (u.t !== team) continue;
-      if (u.drone || u.morph || u.launched) continue;
+      if (u.drone || u.launched) continue;
       const born = u.born ?? 0, died = u.died ?? -1;
+      /* a MORPH VICTIM is the same commander until it morphs: it counts
+         as built while alive, and its morph death is no loss (the comm
+         lives on as its target, which takes over from its own birth).
+         Skipping victims outright hid every mid-morph commander -
+         measured on Otago t=254: 4 of 8 teams showed no comm at all */
       const alive = born <= tm && (died < 0 || died > tm);
-      const lost = died > 0 && died <= tm;
+      const lost = died > 0 && died <= tm && !u.morph;
       if (!alive && !lost) continue;
       const key = u.def || ("def" + u.defID);
       if (alive) {
