@@ -531,6 +531,42 @@ local function pollStockpiles(units, frame)
   end
 end
 
+-- 15-second team-stat poll: the ECO timeline normally rides the demo's
+-- trailing team-stat block, but demos finalized by some servers carry
+-- ZERO rows (measured: Otago and Comet Catcher finalize empty) - so the
+-- widget records the same timeline itself from Spring.GetTeamStats:
+-- one row per team per 450 frames, every metric the graph's metric
+-- selector reads; [team, frame, metalProduced, metalUsed, metalExcess,
+-- energyProduced, energyUsed, energyExcess, damageDealt, damageReceived,
+-- unitsProduced, unitsDied, unitsKilled] - numbers rounded to 2 decimals
+local TST_FIELDS = { "metalProduced", "metalUsed", "metalExcess", "energyProduced",
+  "energyUsed", "energyExcess", "damageDealt", "damageReceived",
+  "unitsProduced", "unitsDied", "unitsKilled" }
+local function pollTeamStats(frame)
+  local rows, len = {}, 0
+  for _, team in ipairs(Spring.GetTeamList()) do
+    if team >= 0 then
+      local s = Spring.GetTeamStats(team)
+      if s ~= nil then
+        local parts = { tostring(team), tostring(frame) }
+        for i = 1, #TST_FIELDS do
+          parts[#parts + 1] = string.format("%.2f", tonumber(s[TST_FIELDS[i]]) or 0)
+        end
+        local row = "[" .. table.concat(parts, ",") .. "]"
+        if len + #row + 1 > 2048 then
+          emit('{"t":"tst","p":[' .. table.concat(rows, ",") .. ']}')
+          rows, len = {}, 0
+        end
+        rows[#rows + 1] = row
+        len = len + #row + 1
+      end
+    end
+  end
+  if #rows > 0 then
+    emit('{"t":"tst","p":[' .. table.concat(rows, ",") .. ']}')
+  end
+end
+
 -- 1-second damage poll: one batched row per second carrying every team
 -- whose cumulative changed; rows are [team, frame, cumDmg, empDmg] -
 -- the table column reads cumDmg, the game awards also get empDmg
@@ -693,6 +729,7 @@ function widget:GameFrame(frame)
   if frame % 30 == 0 then pollStockpiles(units, frame) end
   if frame % 30 == 0 then pollHealths(units) end
   if frame % 30 == 0 then pollDamage(frame) end
+  if frame % 450 == 0 then pollTeamStats(frame) end
   -- pos rows are CHUNKED into several short lines per probe: the engine
   -- hard-caps a single console line near 32 KB, and a large battle with
   -- hundreds of live units blows that cap - the JSON tail gets chopped

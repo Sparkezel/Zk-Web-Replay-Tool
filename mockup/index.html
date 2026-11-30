@@ -113,8 +113,13 @@
   .chat li.c-whisper .txt{color:#c99ef0;font-style:italic}
 
   /* ---- economy sparkline ---- */
-  .eco{display:flex;gap:14px;align-items:center}
-  .eco canvas{flex:1;height:56px;background:#14181a;border:1px solid var(--line);border-radius:4px}
+  /* COLUMN layout: the panel holds the header row, the graph and the
+     legend - as a ROW the 760 px canvas (a replaced element, min-width
+     auto = intrinsic 760) could never shrink and fell outside its box
+     on narrow windows */
+  .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+  .eco canvas{width:100%;height:56px;background:#14181a;border:1px solid var(--line);border-radius:4px}
+  .eco .eco-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .legend{font-size:11.5px;color:var(--dim)}
   .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 8px}
 
@@ -225,7 +230,7 @@
       <div class="panel">
         <h2>Economy over time</h2>
         <div class="bd eco">
-          <div style="display:flex;gap:10px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
+          <div class="eco-head">
             <select id="ecoMetric" style="font-size:12px"></select>
             <select id="ecoTeam" style="font-size:12px"></select>
             <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
@@ -511,6 +516,9 @@ function buildArtifactModel(artifact){
       cls:u.cls||"combat",def:u.def,
       /* the info box reads these straight off the selected view unit */
       name:u.name,team:u.team,kills:u.kills||0,killsMetal:u.killsMetal||0,
+      /* the unit that destroyed this one (-1 = none): the stats grid's
+         "value killed" column credits the killer's team from it */
+      killer:u.killer===undefined?-1:u.killer,
       /* time-aware kill log {t:[], pre:[]}: kills accumulated to the
          current playback moment (binary-searched by the info box) */
       killLog:u.killLog||null,
@@ -672,6 +680,11 @@ function buildArtifactModel(artifact){
     wrecks:wrecks,
     unitStats:losses,
     killStats:killStats,
+    /* per-team damage dealt (DMG section) and the full team-stat record:
+     the stats-grid "Dmg dealt" column and the graph's metric selector
+     read both — without the passthrough every metric reads 0 */
+    dmgStats:m.dmgStats||{},
+    ecoAll:m.ecoAll||[],
     wreckZones:clusterWrecks(wrecks,m.mapW||16384,m.mapH||16384),
     END:m.END||1516,synthetic:false,
     links:m.links,
@@ -1810,6 +1823,13 @@ var ECO_METRICS = [
 var ECO_TEAM = 0; /* army-table + probe-readout team; graph click reselects */
 function ecoMetricName(){var s=document.getElementById("ecoMetric");return s?s.value:"metalProduced";}
 var ec=document.getElementById("eco"),ex=ec.getContext("2d");
+/* the bitmap tracks the CSS box (the intrinsic 760 px fixed bitmap would
+   stretch-blur on wide panels and never matched a resized window) */
+function ecoSyncCanvas(){
+  if(!ec.clientWidth||!ec.clientHeight)return;
+  var w=Math.round(ec.clientWidth*DPR),h=Math.round(ec.clientHeight*DPR);
+  if(w>0&&h>0&&(ec.width!==w||ec.height!==h)){ec.width=w;ec.height=h;}
+}
 function drawEco(model,tm){
   /* the probe line must track seeks smoothly, so the redraw gate is
      0.1 s of replay time (the old whole-second bucket froze the probe
@@ -1817,6 +1837,7 @@ function drawEco(model,tm){
   var bucket=Math.floor(tm*10);
   if(ex._ecoBucket===bucket&&ex._ecoModel===model)return;
   ex._ecoBucket=bucket;ex._ecoModel=model;
+  ecoSyncCanvas();
   ex.clearRect(0,0,ec.width,ec.height);
   var fld=ecoMetricName();
   var series=[];
