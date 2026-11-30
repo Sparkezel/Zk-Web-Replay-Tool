@@ -1235,6 +1235,20 @@
       }
     }
 
+    /* stocked missile name per silo: the def of whatever the silo last
+       spawned (all stockpiled silo missiles carry one defID), read from
+       the spawn events' builder link */
+    const stockNameByUnit = new Map();
+    if (artifact.evnt && artifact.evnt.records) {
+      for (const r of artifact.evnt.records) {
+        if (r.kind !== "spawn") continue;
+        const silo = builderByUnit.get(r.unitID);
+        if (silo === undefined) continue;
+        const info = udef.get(r.int1);
+        if (info) stockNameByUnit.set(silo, info.humanName || info.name);
+      }
+    }
+
     const units = (artifact.pos ? artifact.pos.units : []).map((u) => {
       const info = udef.get(u.defID);
       /* defID unresolvable in UDEF AND no spawn event: engine-side helper
@@ -1278,6 +1292,8 @@
         states: statesByUnit.get(u.unitID) ?? [],
         /* stockpile count track {n, t, c} or null (read with stockAt) */
         stock: stockByUnit.get(u.unitID) ?? null,
+        /* stocked missile's humanName (silos): labels the stock counter */
+        stockName: stockNameByUnit.get(u.unitID) ?? null,
         born: toSec(u.firstFrame),
         died: deathByUnit.has(u.unitID) ? toSec(deathByUnit.get(u.unitID)) : -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */
