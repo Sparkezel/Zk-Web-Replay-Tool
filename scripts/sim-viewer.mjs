@@ -28,6 +28,8 @@ function makeEl(id, kind = "div") {
     onclick: null, oninput: null,
     getContext() { return makeCx(); },
     querySelector() { return makeEl("q", "span"); },
+    querySelectorAll() { return []; },
+    style: {},
     addEventListener() {},
   };
   return el;
