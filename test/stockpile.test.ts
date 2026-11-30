@@ -164,3 +164,54 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
     [["Shockley", 1, "72,214,255"]],
     "the launched Eos and the killed Eos are both gone; the parked Shockley remains");
 });
+
+test("silo kill attribution: warhead blast kills and Inferno burn-outs credit the silo (#68)", async () => {
+  const snap = syntheticSnapshot();
+  snap.unitDefs.set(90, { defID: 90, name: "staticnuke", metalCost: 3500, health: 4000, canMove: false, iconType: "nuke", humanName: "Trinity" });
+  snap.unitDefs.set(91, { defID: 91, name: "napalmmissile", metalCost: 0, health: 100, canMove: true, iconType: "cruisemissilesmall", humanName: "Inferno" });
+  snap.unitDefs.set(92, { defID: 92, name: "spiderassault", metalCost: 300, health: 900, canMove: true, iconType: "spider", humanName: "Hermes" });
+  // the silo with a stock track
+  snap.units.set(90, { unitID: 90, defID: 90, samples: [
+    { frame: 6, x: 12000, z: 2000, hp: 255, build: 255 },
+    { frame: 3000, x: 12000, z: 2000, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 90, int1: 90, int2: 0, int3: -1 });
+  const { ingestLine } = require("../dist/daemon/events.js");
+  ingestLine(snap, 'ZKR {"t":"stk","p":[[90,120,1]]}');
+  // the Inferno missile: parked 25 el from its silo, launched at frame 900
+  snap.units.set(91, { unitID: 91, defID: 91, samples: [
+    { frame: 120, x: 12025, z: 2000, hp: 255, build: 255 },
+    { frame: 899, x: 12025, z: 2000, hp: 255, build: 255 },
+    { frame: 900, x: 16384, z: 0, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 120, unitID: 91, int1: 91, int2: 0, int3: -1 });
+  // the warhead flight: spawns with the launch, impacts at (6000,6000)
+  snap.weaponDefs.set(95, { defID: 95, name: "napalmmissile_weapon", type: "MissileLauncher", range: 72000, aoe: 256, areaDamageRadius: 256, areaDamageDuration: 45, napalm: true });
+  snap.projectiles.set(300, { proID: 300, weaponDefID: 95, projClass: 4, ownerTeam: 0, startFrame: 900,
+    samples: [{ frame: 900, x: 12000, z: 2000, y: 1000 }, { frame: 960, x: 6000, z: 6000, y: 0 }] });
+  // blast victim: EVNT credits the warhead unit -> moves to the silo
+  snap.units.set(92, { unitID: 92, defID: 92, samples: [
+    { frame: 6, x: 6000, z: 6000, hp: 255, build: 255 },
+    { frame: 900, x: 6000, z: 6000, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 92, int1: 92, int2: 1, int3: -1 });
+  snap.events.push({ kind: "death", frame: 960, unitID: 92, int1: 91, int2: 1, int3: -1 });
+  // burn-out victim: dies inside the patch long after impact, killer -1
+  snap.units.set(93, { unitID: 93, defID: 92, samples: [
+    { frame: 6, x: 6100, z: 6100, hp: 255, build: 255 },
+    { frame: 1200, x: 6100, z: 6100, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 93, int1: 92, int2: 1, int3: -1 });
+  snap.events.push({ kind: "death", frame: 1300, unitID: 93, int1: -1, int2: 1, int3: -1 });
+  // control: a killer-less death far outside the patch credits nobody
+  snap.units.set(94, { unitID: 94, defID: 92, samples: [
+    { frame: 6, x: 2000, z: 8000, hp: 255, build: 255 },
+    { frame: 1200, x: 2000, z: 8000, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 94, int1: 92, int2: 1, int3: -1 });
+  snap.events.push({ kind: "death", frame: 1300, unitID: 94, int1: -1, int2: 1, int3: -1 });
+  const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(buildZkrFromResim(snap, { projectiles: "heavy" })))));
+  const silo = model.units.find((u) => u.id === 90)!;
+  assert.equal(silo.kills, 2, "the blast kill and the burn-out kill both credit the silo");
+  assert.equal(model.units.find((u) => u.id === 91)!.kills, 0, "the warhead unit itself carries no kills");
+});

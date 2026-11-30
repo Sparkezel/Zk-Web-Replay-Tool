@@ -1318,6 +1318,7 @@
         if (best === null || bestD > 150) continue;   /* real parking is 21-23 el */
         if (!stockParkedBySilo.has(best)) stockParkedBySilo.set(best, []);
         stockParkedBySilo.get(best).push({
+          uid: uu.unitID,
           tm: toSec(uu.firstFrame),
           launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
           /* a missile killed in its silo stops counting from its death */
@@ -1328,6 +1329,10 @@
       }
       for (const list of stockParkedBySilo.values()) list.sort((a, b) => a.tm - b.tm);
     }
+    /* reverse map for kill attribution: warhead unitID -> owning silo */
+    const siloOfMissile = new Map();
+    for (const [siloId, list] of stockParkedBySilo)
+      for (const m of list) siloOfMissile.set(m.uid, siloId);
     let nWreckEvents = 0;
     /* staging corpses are filtered by POSITION + TIME, never by position
        alone: real combat happens in map corners too (Otago: a Jumpjet
@@ -1350,6 +1355,26 @@
       const lo2 = lo > 0 ? missileDeathFrames[lo - 1] : hi2;
       return Math.abs(hi2 - f) <= 36 || Math.abs(lo2 - f) <= 36;
     };
+
+    /* ---- silo kill attribution: warhead kills credit the launcher ----
+       Spring credits a warhead's blast kills to the missile UNIT (the
+       stockpiled unit that launched), not to the silo building -
+       measured on the Comet Catcher stress replay: a launched Inferno's
+       37 victims all name the missile unit as their killer. The Trinity
+       is the exception: its warhead's owner IS the silo (no separate
+       missile unit exists), so Trinity kills already land on the
+       building directly. Players read kills on the building (the
+       warhead unit is long dead), so kills credited to a PARKED
+       missile move to its silo; a missile with no silo (The Hole's
+       independent spawn pile) keeps its own kills. */
+    const siloExtraKills = new Map();
+    for (const [mUid, sUid] of siloOfMissile) {
+      const k = killsByUnit.get(mUid) ?? 0;
+      if (k > 0) siloExtraKills.set(sUid, (siloExtraKills.get(sUid) ?? 0) + k);
+    }
+    const unitKills = (unitID) =>
+      siloOfMissile.has(unitID) ? 0
+        : (killsByUnit.get(unitID) ?? 0) + (siloExtraKills.get(unitID) ?? 0);
 
     const units = (artifact.pos ? artifact.pos.units : []).map((u) => {
       const info = udef.get(u.defID);
@@ -1398,8 +1423,10 @@
         /* parked-missile list for stockNameAt (silos): [{tm, launch, name}] */
         stockUnits: stockParkedBySilo.get(u.unitID) ?? null,
         /* kills credited to this unit: EVNT death rows carry the killer's
-           unitID in int1 (>= 0 = a real kill, -1 = environment/self) */
-        kills: killsByUnit.get(u.unitID) ?? 0,
+           unitID in int1 (>= 0 = a real kill, -1 = environment/self);
+           warhead kills of a silo's parked missiles credit the silo
+           (see unitKills above) */
+        kills: unitKills(u.unitID),
         born: toSec(u.firstFrame),
         died: deathByUnit.has(u.unitID) ? toSec(deathByUnit.get(u.unitID)) : -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */
@@ -1825,6 +1852,29 @@
       }
       if (cand) p.tgt = { x: cand.x, z: cand.z };
     }
+    /* launched missile units by team + launch time: pairs a warhead
+       FLIGHT to its stockpiled missile unit. PROJ rows carry the owner
+       TEAM, not the owner unit, and the staging-corner teleport and the
+       projectile spawn are the same engine moment, so same team +
+       |flight born - launch| <= 2.5 s pairs them. Within a same-team
+       volley the nearest launch wins; a volley can mix silos of one
+       team, so the pair can be a sibling's - still the right team and
+       the right story. Only the Inferno pairing is load-bearing (burn
+       kill attribution below); the blast kills come from EVNT directly */
+    const missileLaunchList = [];
+    for (const [mUid, lt] of launchTmByUnit) {
+      missileLaunchList.push({ uid: mUid, t: lt,
+        team: teamByUnit.has(mUid) ? teamByUnit.get(mUid) : 0 });
+    }
+    const missileOfFlight = (p) => {
+      let best = null, bestD = 1e9;
+      for (const m of missileLaunchList) {
+        if (m.team !== p.team) continue;
+        const d = Math.abs(m.t - p.born);
+        if (d < bestD) { bestD = d; best = m; }
+      }
+      return bestD <= 2.5 ? best : null;
+    };
     for (const p of projectiles) {
       const w = wdef.get(p.weaponDefID);
       if (!w || !p.path.n) continue;
@@ -1856,7 +1906,12 @@
          strategic warheads (their tracked impacts all end at ~0), never
          to ground fire */
       if (isFire && (w.adr ?? 0) > 0) {
-        napalm.push({ t: imp.t, x: imp.x, y: imp.z, r: w.adr, dur: (w.adu ?? 0) > 0 ? w.adu : 15 });
+        /* an Inferno (strategic napalmmissile) patch remembers its
+           warhead unit: burn-out kills attribute through it (below) */
+        const msl = String(w.name || "").toLowerCase().split("_")[0] === "napalmmissile"
+          ? missileOfFlight(p) : null;
+        napalm.push({ t: imp.t, x: imp.x, y: imp.z, r: w.adr,
+          dur: (w.adu ?? 0) > 0 ? w.adu : 15, src: msl ? msl.uid : null });
       }
       /* Zeno's slow field: same area-damage family as napalm but NOT fire
          (ZK marks it area_damage_is_slow) - impact leaves a lingering slow
@@ -1896,6 +1951,39 @@
           dur: (w.adu ?? 0) > 0 ? w.adu : 8,
           col: "255,138,40",
         });
+      }
+    }
+
+    /* ---- Inferno burn-outs: the fire patch outlives the warhead ----
+       A unit that expires inside a lingering Inferno patch dies to the
+       fire ticks, and the engine records no attacker for burn damage
+       (measured on the stress replay: the blast kills all name the
+       warhead unit, but the units that burn out 6-20 s later carry
+       killer -1). Those deaths are attributed here to the patch's
+       missile - and through the parking pair to the silo - so a
+       burn-out reads as a kill on the launcher. Only killer-less deaths
+       inside a patch's time window AND radius are attributed: a kill
+       with a real attacker keeps its real killer even inside the
+       flames, and a death outside the flames is not the fire's work */
+    {
+      const infernoPatches = napalm.filter((q) => q.src);
+      if (infernoPatches.length) {
+        const unitById = new Map(units.map((u) => [u.id, u]));
+        for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+          if (r.kind !== "death" || r.int1 >= 0) continue;
+          const v = unitById.get(r.unitID);
+          if (!v || !v.track || !v.track.n) continue;
+          const dt = toSec(r.frame);
+          const vp = trackAt(v.track, dt);
+          if (!vp) continue;
+          for (const q of infernoPatches) {
+            if (dt < q.t || dt > q.t + q.dur) continue;
+            if (Math.hypot((vp.x - q.x) * wmw, (vp.y - q.y) * wmh) > q.r) continue;
+            const owner = unitById.get(siloOfMissile.get(q.src) ?? q.src);
+            if (owner) owner.kills = (owner.kills ?? 0) + 1;
+            break;
+          }
+        }
       }
     }
 
