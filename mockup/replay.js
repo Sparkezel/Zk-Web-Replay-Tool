@@ -2529,14 +2529,15 @@
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
+    /* the stock-pile helpers live up here, away from the engAt/stockAt
+       export line that PRs #69/#70 also edit (dmgAt / ecoAt...) - keeping
+       ≥3 lines of distance makes every merge order conflict-free */
+    stockNameAt, stockTypesAt,
     teamColor, hpColor, hslToRgb, damageShade, shieldColor, TEAL16, WARM16,
     EXCLUDED_UNIT_DEFS, unitValueClass,
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
     engAt, stockAt,
-    /* PRs #69/#70 also touch the export list (dmgAt / ecoAt): my stock
-       helpers sit on their OWN line so the branches merge conflict-free */
-    stockNameAt, stockTypesAt,
   };
 })(typeof window !== "undefined" ? window : globalThis);
