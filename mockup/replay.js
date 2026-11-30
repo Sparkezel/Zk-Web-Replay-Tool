@@ -288,6 +288,24 @@
   function setUnitIconBase(url) {
     iconBase = String(url || "").replace(/\/?$/, "/");
   }
+  /* 9:11 unit build pictures (unitpics_9_11, keyed by UNIT DEF name -
+     what the game's own UI shows in the rectangular build buttons and
+     the selected-unit portrait), a level above the tiny radar icons */
+  let picBase = "";
+  const picCache = new Map();
+  function setUnitPicBase(url) {
+    picBase = String(url || "").replace(/\/?$/, "/");
+  }
+  function unitPicFor(defName) {
+    if (!picBase || !defName || typeof Image === "undefined") return null;
+    if (!picCache.has(defName)) {
+      const im = new Image();
+      im.src = picBase + encodeURIComponent(defName) + ".png";
+      picCache.set(defName, im);
+    }
+    return picCache.get(defName);
+  }
+
   function iconFor(iconType) {
     /* ZK's own icontypes.lua resolves iconType "cruisemissilesmall" (the
        five stockpiled silo missiles: Eos/Shockley/Zeno/Quake/Inferno) to
@@ -717,6 +735,18 @@
     };
   }
 
+  /* warhead colours shared by the in-flight missile dots and the
+     per-type silo stock counters: Eos red, Shockley cyan, Zeno purple,
+     Quake green, Inferno orange (Trinity shares Eos's red) */
+  const MISSILE_COLORS = [
+    ["tacnuke", "255,72,56"],
+    ["empmissile", "72,214,255"],
+    ["missileslow", "168,96,255"],
+    ["seismic", "88,255,128"],
+    ["napalmmissile", "255,138,40"],
+    ["staticnuke", "255,72,56"],
+  ];
+
   /**
    * Render model shared by the mockup page: unit tracks, projectile paths,
    * event feed, economy series and the victory state, all in sim-seconds
@@ -765,6 +795,12 @@
     /* tracks with no recorded spawn event — real units always get one, so a
        spawn-less track is an engine-side helper (the terraform-era defID-0
        crutches seen on the stress artifact); the units table drops them */
+    /* kills credited per unit: EVNT death rows carry the killer's unitID
+       in int1 (>= 0 = a real kill, -1 = environment/self) */
+    const killsByUnit = new Map();
+    for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+      if (r.kind === "death" && r.int1 >= 0) killsByUnit.set(r.int1, (killsByUnit.get(r.int1) ?? 0) + 1);
+    }
     const spawnedUnitIds = new Set();
     for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
       if (r.kind === "spawn") spawnedUnitIds.add(r.unitID);
@@ -798,6 +834,23 @@
       const info = d !== undefined ? udef.get(d) : null;
       return info ? info.name : null;
     };
+    /* kill metal: the victim's build cost, credited to its killer alongside
+       the kill count (a kill feed's value, not just its tally) */
+    const killsMetalByUnit = new Map();
+    /* per-killer kill events (time + victim metal): the page shows kills
+       accumulated TO THE CURRENT PLAYBACK TIME, not whole-game totals,
+       so the raw events ride along; silo transfer + burn attribution
+       fold into these lists before the model is finalized */
+    const killEventsByUnit = new Map();
+    for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+      if (r.kind !== "death" || r.int1 < 0) continue;
+      const vd = defByUnit.get(r.unitID);
+      const vi = vd !== undefined ? udef.get(vd) : null;
+      const cost = vi && vi.metalCost > 0 ? vi.metalCost : 0;
+      if (cost) killsMetalByUnit.set(r.int1, (killsMetalByUnit.get(r.int1) ?? 0) + cost);
+      if (!killEventsByUnit.has(r.int1)) killEventsByUnit.set(r.int1, []);
+      killEventsByUnit.get(r.int1).push([toSec(r.frame), cost]);
+    }
 
     /* ZK morphs destroy the old unit and spawn its target at the same spot
        in the same frame; EVNT carries only death, so morphs read as
@@ -1235,6 +1288,135 @@
       }
     }
 
+    /* stocked missile name per silo (#47/#68): real recordings NEVER
+       carry the spawn builder (Spring's UnitCreated has no builder
+       parameter and the recorder does not hook UnitFromFactory, so
+       builderByUnit reads -1 on every real artifact - measured: all
+       225 spawn rows of The Hole have int3 -1). The name comes from
+       the missile UNITS parked at the silo instead: a silo-built
+       missile is a real map unit that parks 21-23 el from its own
+       silo until launch (measured on the Comet Catcher stress replay,
+       whose missiles are all properly built), so nearest-silo pairing
+       within 150 el attributes them exactly. Collected
+       per silo as a spawn-ordered list and
+       read time-aware via stockNameAt (a silo can switch types
+       mid-game; launched missiles stop naming the stock) */
+    const dimsS = artifact.meta && artifact.meta.map ? artifact.meta.map.dims : null;
+    const smw = dimsS && dimsS[0] > 0 ? dimsS[0] : 16384;
+    const smh = dimsS && dimsS[1] > 0 ? dimsS[1] : smw;
+    const stockParkedBySilo = new Map();
+    {
+      const siloPos = new Map();
+      for (const uu of (artifact.pos ? artifact.pos.units : [])) {
+        if (stockByUnit.has(uu.unitID) && uu.samples.n)
+          siloPos.set(uu.unitID, { x: uu.samples.x[0], y: uu.samples.y[0] });
+      }
+      for (const uu of (artifact.pos ? artifact.pos.units : [])) {
+        const info = udef.get(uu.defID);
+        if (!info || !MISSILE_UNIT_DEFS.has(info.name) || !uu.samples.n) continue;
+        /* the parked spot: before launch the missile never moves from
+           its spawn position (launch detection uses the staging corner)
+           - a never-launched missile that DIED in its silo still names
+           the stock it was part of */
+        const mx = uu.samples.x[0], mz = uu.samples.y[0];
+        /* NEAREST silo within a tight radius: a silo-built missile parks
+           21-23 el from its own silo (measured on the Comet Catcher
+           stress replay, where every missile is properly built), with
+           the nearest foreign silo at least 57 el farther - so nearest-
+           wins attribution is exact in real games. Test-map artifacts
+           that spawn missiles independently (The Hole: 25 of each type
+           piled 832-1397 el from the silo grid) attach to nothing and
+           label nothing, which is the truth: they are not silo stock */
+        let best = null, bestD = 1e9;
+        for (const [siloId, sp] of siloPos) {
+          const d = Math.hypot((sp.x - mx) * smw, (sp.y - mz) * smh);
+          if (d < bestD) { bestD = d; best = siloId; }
+        }
+        if (best === null || bestD > 150) continue;   /* real parking is 21-23 el */
+        /* build completion: the engine's stockpile count only counts
+           COMPLETED missiles, so the per-type label must not show a
+           missile before its nanoframe finishes (measured on the stress
+           replay: 21% of (silo,time) samples disagreed before this gate -
+           a silo mid-build on its first Inferno read "1" the engine said
+           0) */
+        let built = -1;
+        for (let k = 0; k < uu.samples.n; k++) {
+          if (uu.samples.bd[k] >= 255) { built = uu.samples.t[k]; break; }
+        }
+        if (!stockParkedBySilo.has(best)) stockParkedBySilo.set(best, []);
+        stockParkedBySilo.get(best).push({
+          uid: uu.unitID,
+          tm: toSec(uu.firstFrame),
+          built,
+          launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
+          /* a missile killed in its silo stops counting from its death */
+          died: deathByUnit.has(uu.unitID) ? toSec(deathByUnit.get(uu.unitID)) : -1,
+          key: info.name,
+          name: info.humanName || info.name,
+        });
+      }
+      for (const list of stockParkedBySilo.values()) list.sort((a, b) => a.tm - b.tm);
+    }
+    /* reverse map for kill attribution: warhead unitID -> owning silo */
+    const siloOfMissile = new Map();
+    for (const [siloId, list] of stockParkedBySilo)
+      for (const m of list) siloOfMissile.set(m.uid, siloId);
+    let nWreckEvents = 0;
+    /* staging corpses are filtered by POSITION + TIME, never by position
+       alone: real combat happens in map corners too (Otago: a Jumpjet
+       Factory and two neighbours died inside the same bands), so a corner
+       feature is staging carrion only when a LAUNCHED missile actually
+       died around that frame (corpse and unit death are the same engine
+       sweep). Artifacts with no missile launches keep every feature. */
+    const missileDeathFrames = [...launchTmByUnit.keys()]
+      .map((id) => (deathByUnit.has(id) ? deathByUnit.get(id) : -1))
+      .filter((f) => f >= 0)
+      .sort((a, b) => a - b);
+    const nearMissileDeath = (f) => {
+      if (!missileDeathFrames.length) return false;
+      let lo = 0, hi = missileDeathFrames.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (missileDeathFrames[mid] < f) lo = mid + 1; else hi = mid;
+      }
+      const hi2 = missileDeathFrames[lo];
+      const lo2 = lo > 0 ? missileDeathFrames[lo - 1] : hi2;
+      return Math.abs(hi2 - f) <= 36 || Math.abs(lo2 - f) <= 36;
+    };
+
+    /* ---- silo kill attribution: warhead kills credit the launcher ----
+       Spring credits a warhead's blast kills to the missile UNIT (the
+       stockpiled unit that launched), not to the silo building -
+       measured on the Comet Catcher stress replay: a launched Inferno's
+       37 victims all name the missile unit as their killer. The Trinity
+       is the exception: its warhead's owner IS the silo (no separate
+       missile unit exists), so Trinity kills already land on the
+       building directly. Players read kills on the building (the
+       warhead unit is long dead), so kills credited to a PARKED
+       missile move to its silo; a missile with no silo (The Hole's
+       independent spawn pile) keeps its own kills. */
+    const siloExtraKills = new Map();
+    const siloExtraKillMetal = new Map();
+    for (const [mUid, sUid] of siloOfMissile) {
+      const k = killsByUnit.get(mUid) ?? 0;
+      if (k > 0) siloExtraKills.set(sUid, (siloExtraKills.get(sUid) ?? 0) + k);
+      const km = killsMetalByUnit.get(mUid) ?? 0;
+      if (km > 0) siloExtraKillMetal.set(sUid, (siloExtraKillMetal.get(sUid) ?? 0) + km);
+      /* the time-aware kill log transfers the same way: the warhead's
+         kill events fold into its silo's list */
+      const ev = killEventsByUnit.get(mUid);
+      if (ev) {
+        if (!killEventsByUnit.has(sUid)) killEventsByUnit.set(sUid, []);
+        for (const e of ev) killEventsByUnit.get(sUid).push(e);
+      }
+    }
+    const unitKills = (unitID) =>
+      siloOfMissile.has(unitID) ? 0
+        : (killsByUnit.get(unitID) ?? 0) + (siloExtraKills.get(unitID) ?? 0);
+    const unitKillsMetal = (unitID) =>
+      siloOfMissile.has(unitID) ? 0
+        : (killsMetalByUnit.get(unitID) ?? 0) + (siloExtraKillMetal.get(unitID) ?? 0);
+
     const units = (artifact.pos ? artifact.pos.units : []).map((u) => {
       const info = udef.get(u.defID);
       /* defID unresolvable in UDEF AND no spawn event: engine-side helper
@@ -1248,7 +1430,19 @@
       const commLevel = commLevelOfDef(info ? info.name : undefined);
       return {
         id: u.unitID, defID: u.defID,
-        name: info ? (info.humanName || info.name) : undefined,
+        /* generated comm level defs carry a key-like humanName
+           ("dynsupport1"): a commander keeps its identity through
+           morphs, so it reads as its chassis plus the in-game level
+           (digit+1, the same convention as the morph feed line); the
+           base stage keeps its profile name */
+        name: info ? (() => {
+          const lvl = commLevelOfDef(info.name);
+          if (lvl !== undefined && lvl > 0) {
+            const ch = chassisOfUnit(u.unitID);
+            if (ch) return ch + " lvl " + (lvl + 1);
+          }
+          return (info.humanName || info.name).replace(/\s+$/, "");
+        })() : undefined,
         def: info ? info.name : undefined,
         hpMax: hpMax > 0 ? hpMax : undefined,
         team: teamByUnit.has(u.unitID) ? teamByUnit.get(u.unitID) : 0,
@@ -1278,6 +1472,16 @@
         states: statesByUnit.get(u.unitID) ?? [],
         /* stockpile count track {n, t, c} or null (read with stockAt) */
         stock: stockByUnit.get(u.unitID) ?? null,
+        /* stocked missile's humanName (silos): labels the stock counter */
+        /* parked-missile list for stockNameAt (silos): [{tm, launch, name}] */
+        stockUnits: stockParkedBySilo.get(u.unitID) ?? null,
+        /* kills credited to this unit: EVNT death rows carry the killer's
+           unitID in int1 (>= 0 = a real kill, -1 = environment/self);
+           warhead kills of a silo's parked missiles credit the silo
+           (see unitKills above) */
+        kills: unitKills(u.unitID),
+        /* the metal value of those kills: the victims' build costs */
+        killsMetal: unitKillsMetal(u.unitID),
         born: toSec(u.firstFrame),
         died: deathByUnit.has(u.unitID) ? toSec(deathByUnit.get(u.unitID)) : -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */
@@ -1307,28 +1511,7 @@
     const dimsW = artifact.meta && artifact.meta.map ? artifact.meta.map.dims : null;
     const wmw = dimsW && dimsW[0] > 0 ? dimsW[0] : 16384;
     const wmh = dimsW && dimsW[1] > 0 ? dimsW[1] : wmw;
-    let nWreckEvents = 0;
-    /* staging corpses are filtered by POSITION + TIME, never by position
-       alone: real combat happens in map corners too (Otago: a Jumpjet
-       Factory and two neighbours died inside the same bands), so a corner
-       feature is staging carrion only when a LAUNCHED missile actually
-       died around that frame (corpse and unit death are the same engine
-       sweep). Artifacts with no missile launches keep every feature. */
-    const missileDeathFrames = [...launchTmByUnit.keys()]
-      .map((id) => (deathByUnit.has(id) ? deathByUnit.get(id) : -1))
-      .filter((f) => f >= 0)
-      .sort((a, b) => a - b);
-    const nearMissileDeath = (f) => {
-      if (!missileDeathFrames.length) return false;
-      let lo = 0, hi = missileDeathFrames.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (missileDeathFrames[mid] < f) lo = mid + 1; else hi = mid;
-      }
-      const hi2 = missileDeathFrames[lo];
-      const lo2 = lo > 0 ? missileDeathFrames[lo - 1] : hi2;
-      return Math.abs(hi2 - f) <= 36 || Math.abs(lo2 - f) <= 36;
-    };
+
     const wreckByFeature = new Map();
     /* staging corpses stay dead even if a later MOVEMENT row arrives for
        the same feature id — without this the update row would resurrect
@@ -1411,14 +1594,7 @@
      * Scylla's tactical-nuke torpedo is subtacmissile_tacnuke and a
      * substring match would give every torpedo launch a strategic-strike
      * target circle + fake Eos detonation (counter-review H1). */
-    const MISSILE_COLORS = [
-      ["tacnuke", "255,72,56"],
-      ["empmissile", "72,214,255"],
-      ["missileslow", "168,96,255"],
-      ["seismic", "88,255,128"],
-      ["napalmmissile", "255,138,40"],
-      ["staticnuke", "255,72,56"],
-    ];
+
     for (const p of (artifact.proj ? artifact.proj.paths : [])) {
       /* two flights get their own on-map marker (drawn as a slight
          team-coloured border by the page): the Trinity warhead and the
@@ -1731,6 +1907,31 @@
       }
       if (cand) p.tgt = { x: cand.x, z: cand.z };
     }
+    /* launched INFERNO missiles by team + launch time: pairs a burn patch
+       to its warhead unit. PROJ rows carry the owner TEAM, not the owner
+       unit, and the staging-corner teleport and the projectile spawn are
+       the same engine moment, so same team + |flight born - launch| <=
+       2.5 s pairs them. Gated on napalmmissile ONLY: pairing across types
+       misattributed a patch to a Shockley launched in the same window and
+       sent its 9 burn kills to the wrong silo (measured on battle2);
+       within a same-team Inferno volley the nearest launch wins, and a
+       volley can mix silos of one team, so the pair can be a sibling's -
+       still the right team and the right story */
+    const missileLaunchList = [];
+    for (const [mUid, lt] of launchTmByUnit) {
+      if (defNameOfUnit(mUid) !== "napalmmissile") continue;
+      missileLaunchList.push({ uid: mUid, t: lt,
+        team: teamByUnit.has(mUid) ? teamByUnit.get(mUid) : 0 });
+    }
+    const missileOfFlight = (p) => {
+      let best = null, bestD = 1e9;
+      for (const m of missileLaunchList) {
+        if (m.team !== p.team) continue;
+        const d = Math.abs(m.t - p.born);
+        if (d < bestD) { bestD = d; best = m; }
+      }
+      return bestD <= 2.5 ? best : null;
+    };
     for (const p of projectiles) {
       const w = wdef.get(p.weaponDefID);
       if (!w || !p.path.n) continue;
@@ -1762,7 +1963,12 @@
          strategic warheads (their tracked impacts all end at ~0), never
          to ground fire */
       if (isFire && (w.adr ?? 0) > 0) {
-        napalm.push({ t: imp.t, x: imp.x, y: imp.z, r: w.adr, dur: (w.adu ?? 0) > 0 ? w.adu : 15 });
+        /* an Inferno (strategic napalmmissile) patch remembers its
+           warhead unit: burn-out kills attribute through it (below) */
+        const msl = String(w.name || "").toLowerCase().split("_")[0] === "napalmmissile"
+          ? missileOfFlight(p) : null;
+        napalm.push({ t: imp.t, x: imp.x, y: imp.z, r: w.adr,
+          dur: (w.adu ?? 0) > 0 ? w.adu : 15, src: msl ? msl.uid : null });
       }
       /* Zeno's slow field: same area-damage family as napalm but NOT fire
          (ZK marks it area_damage_is_slow) - impact leaves a lingering slow
@@ -1803,6 +2009,80 @@
           col: "255,138,40",
         });
       }
+    }
+
+    /* ---- Inferno burn-outs: the fire patch outlives the warhead ----
+       A unit that expires inside a lingering Inferno patch dies to the
+       fire ticks, and the engine records no attacker for burn damage
+       (measured on the stress replay: the blast kills all name the
+       warhead unit, but the units that burn out 6-20 s later carry
+       killer -1). Those deaths are attributed here to the patch's
+       missile - and through the parking pair to the silo - so a
+       burn-out reads as a kill on the launcher. Only killer-less deaths
+       inside a patch's time window AND radius are attributed: a kill
+       with a real attacker keeps its real killer even inside the
+       flames, and a death outside the flames is not the fire's work */
+    {
+      const infernoPatches = napalm.filter((q) => q.src);
+      if (infernoPatches.length) {
+        const unitById = new Map(units.map((u) => [u.id, u]));
+        for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+          if (r.kind !== "death" || r.int1 >= 0) continue;
+          /* the gameover sweep mass-destroys survivors with killer -1:
+             never attribute sweep deaths to a patch that happens to still
+             be burning (an Inferno landing <45 s before gameover would
+             otherwise credit the whole surviving army to the silo) */
+          if (gameOverFrame >= 0 && r.frame >= gameOverFrame) continue;
+          const v = unitById.get(r.unitID);
+          if (!v || !v.track || !v.track.n) continue;
+          const dt = toSec(r.frame);
+          const vp = trackAt(v.track, dt);
+          if (!vp) continue;
+          for (const q of infernoPatches) {
+            if (dt < q.t || dt > q.t + q.dur) continue;
+            if (Math.hypot((vp.x - q.x) * wmw, (vp.y - q.y) * wmh) > q.r) continue;
+            const owner = unitById.get(siloOfMissile.get(q.src) ?? q.src);
+            if (owner) {
+              owner.kills = (owner.kills ?? 0) + 1;
+              if (v.metalCost > 0) owner.killsMetal = (owner.killsMetal ?? 0) + v.metalCost;
+              /* the burn kill rides the owner's time-aware log too */
+              if (!killEventsByUnit.has(owner.id)) killEventsByUnit.set(owner.id, []);
+              killEventsByUnit.get(owner.id).push([dt, v.metalCost > 0 ? v.metalCost : 0]);
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    /* ---- time-aware kill logs: kills accumulated TO a moment ----
+       The info box shows the kill count and metal value as of the
+       current playback time, so each unit carries its kill events as a
+       time-sorted array with a metal prefix sum (the page binary-
+       searches). Owned warheads carry no log - their events folded into
+       the silo's list - and units without kills carry null. A MORPHED
+       unit is its ancestor: the log chains through the morph pairs, so
+       a commander's kills accumulate across its levels (seeking back to
+       a pre-morph stage still shows only that stage's own kills) */
+    for (const u of units) {
+      if (siloOfMissile.has(u.id)) continue;
+      const ids = [u.id];
+      let cur = parentOfUnit.get(u.id), guard = 0;
+      while (cur !== undefined && guard++ < 32) { ids.push(cur); cur = parentOfUnit.get(cur); }
+      const ev = [];
+      for (const id of ids) {
+        const e = killEventsByUnit.get(id);
+        if (e) for (const k of e) ev.push(k);
+      }
+      if (!ev.length) continue;
+      ev.sort((a, b) => a[0] - b[0]);
+      const t = [], pre = [];
+      let acc = 0;
+      for (const e of ev) { acc += e[1]; t.push(e[0]); pre.push(acc); }
+      u.killLog = { t, pre };
+      /* chain totals: a morphed unit carries its ancestors' kills too */
+      u.kills = t.length;
+      u.killsMetal = acc;
     }
 
     /* ---- launch news: every tracked strategic flight is a launch ----
@@ -2187,6 +2467,57 @@
     return { x: path.x[i], y: path.y[i], z: path.z[i] };
   }
 
+  /** stocked missile's display name at tm: the LATEST parked missile of
+      the silo that spawned at-or-before tm and has not launched by tm
+      (launched warheads stop naming the remaining stock); when every
+      parked missile of the latest type has launched, the last launched
+      type keeps naming the count that is still draining (the engine's
+      stockpile count lags the launch on the same probe tick) */
+  function stockNameAt(list, tm) {
+    if (!list || !list.length) return null;
+    let cur = null;
+    for (const m of list) {
+      if (m.tm > tm) break;
+      /* an unbuilt nanoframe is not stock yet (built -1 = never finished:
+      a missile killed mid-build never names the stock) */
+      if (m.built !== undefined && (m.built < 0 || m.built > tm)) continue;
+      if (m.launch >= 0 && tm >= m.launch) continue;
+      if (m.died >= 0 && tm >= m.died) continue;
+      cur = m;
+    }
+    if (!cur) for (const m of list) { if (m.launch >= 0 && tm >= m.launch) cur = m; }
+    return cur ? cur.name : null;
+  }
+
+  /** per-type stockpile breakdown at tm: the silo's parked missiles
+      grouped by def (spawned, not launched, not dead at tm), in the
+      canonical MISSILE_COLORS order, each with its warhead colour and
+      humanName - the page draws "2 + 2" with each number in the
+      missile's own attack colour */
+  function stockTypesAt(list, tm) {
+    if (!list || !list.length) return [];
+    const by = new Map();
+    for (const m of list) {
+      if (m.tm > tm) continue;
+      /* only COMPLETED missiles count, mirroring the engine's stockpile
+         track (see the parked pairing's built column) */
+      if (m.built !== undefined && (m.built < 0 || m.built > tm)) continue;
+      if (m.launch >= 0 && tm >= m.launch) continue;
+      if (m.died >= 0 && tm >= m.died) continue;
+      if (!by.has(m.key)) by.set(m.key, { key: m.key, name: m.name, col: null, n: 0 });
+      by.get(m.key).n++;
+    }
+    const out = [];
+    for (const [key, col] of MISSILE_COLORS) {
+      const g = by.get(key);
+      if (g) { g.col = col; out.push(g); }
+    }
+    /* unknown keys (future missile defs) fall back to neutral white,
+       appended after the known palette */
+    for (const g of by.values()) if (!g.col) { g.col = "255,255,255"; out.push(g); }
+    return out;
+  }
+
   /** stockpile count at time tm from a {n, t, c} step track (0 before the first step) */
   function stockAt(track, tm) {
     if (!track) return 0;
@@ -2196,8 +2527,12 @@
   }
 
   global.ZkrReplay = {
-    parse, artifactToModel, trackAt, pathAt, mapFitRect,
+    parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
+    /* the stock-pile helpers live up here, away from the engAt/stockAt
+       export line that PRs #69/#70 also edit (dmgAt / ecoAt...) - keeping
+       ≥3 lines of distance makes every merge order conflict-free */
+    stockNameAt, stockTypesAt,
     teamColor, hpColor, hslToRgb, damageShade, shieldColor, TEAL16, WARM16,
     EXCLUDED_UNIT_DEFS, unitValueClass,
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,

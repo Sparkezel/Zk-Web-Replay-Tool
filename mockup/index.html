@@ -290,7 +290,15 @@
    16 red-orange for odd; each team gets the ramp slot of its position among
    the teams of its own allyteam, so sides never share colours */
 var T_COLORS = [ZkrReplay.TEAL16[0], ZkrReplay.WARM16[0], ZkrReplay.TEAL16[3], ZkrReplay.WARM16[3]];
+/* the game's unit-cost icon (the H-beam with the lightning on top,
+   LuaUI/Images/costIcon.png) for the info box cost line; top scope so
+   draw() reaches it */
+var costImg=new Image();costImg.src="costIcon.png";
 var MODEL = null;
+/* selected unit (tap a unit to select, tap empty ground or Escape to
+   clear): lives in the top scope because draw() reads it too — the
+   pointer handlers below assign it */
+var SEL = null;
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function fmt(s){s=Math.max(0,s||0);var m=(s/60)|0;var ss=(s|0)%60;return (m<10?"0":"")+m+":"+(ss<10?"0":"")+ss}
 function teamColor(t){return ZkrReplay.teamColor(t,MODEL&&MODEL.teamMeta)}
@@ -488,6 +496,15 @@ function buildArtifactModel(artifact){
     return {id:u.id,t:u.team,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,
       kind:u.kind,icon:u.icon,hpMax:hpMax>0?hpMax:undefined,
       cls:u.cls||"combat",def:u.def,
+      /* the info box reads these straight off the selected view unit */
+      name:u.name,team:u.team,kills:u.kills||0,killsMetal:u.killsMetal||0,
+      /* time-aware kill log {t:[], pre:[]}: kills accumulated to the
+         current playback moment (binary-searched by the info box) */
+      killLog:u.killLog||null,
+      /* parked-missile list: the per-type stock label (stockTypesAt/
+         stockNameAt) reads it; without it the label falls back to the
+         plain white engine count */
+      stockUnits:u.stockUnits||null,
       /* build fraction at the last track sample: what was actually
          invested when the unit died (nanoframe kills lost a fraction) */
       bdEnd:u.track.n?u.track.bd[u.track.n-1]/255:undefined,
@@ -508,6 +525,18 @@ function buildArtifactModel(artifact){
   /* attacker id -> view unit, for the target-arrow layer */
   var unitById={};
   units.forEach(function(u){unitById[u.id]=u;});
+  /* silos (missile silos and Trinities) are strategic landmarks: their
+     icon and stock text render ABOVE every other unit. The unit draw
+     pass iterates this array in order, so stockpilers move to its end
+     (stable) - their inline stock label then paints last, on the same
+     layer as the icon itself */
+  units=(function(){
+    var plain=[],silo=[];
+    for(var i=0;i<units.length;i++){
+      (units[i].stock||units[i].stockUnits?silo:plain).push(units[i]);
+    }
+    return silo.length?plain.concat(silo):units;
+  })();
   var projectiles=m.projectiles.map(function(p){
     var ip={t:p.path.t[p.path.n-1],x:p.path.x[p.path.n-1],z:p.path.z[p.path.n-1]};
     /* strike estimate: with a RECORDED target, impact time = last sample
@@ -1331,20 +1360,66 @@ function draw(model,tm){profSeg("backdrop");
       cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();
     }
     cx.globalAlpha=1;
-    /* stockpile count (#47): missiles or meteors held, a white number
-       CENTERED under the icon (2x the old size - one number reads at
-       replay zoom from across the panel) while above zero. Zero-K's own
-       health bar shows "stocked/total" beside it; the number sits 10 CSS
-       px below the icon edge, clear of the state dots. Constant on-screen
-       size like the clamped icons */
+    /* stockpile count (#47): the silo's stock PER TYPE - each number in
+       its warhead's attack colour (Eos red, Shockley cyan, Zeno purple,
+       Quake green, Inferno orange, the same palette as the in-flight
+       missile dots). Mixed stock reads "2 + 2" with the counts in their
+       colours; single-type stock shows the count plus the warhead name
+       underneath. Centered under the icon (2x size), 10 CSS px below the
+       edge, clear of the state dots; constant on-screen size like the
+       clamped icons. Types come from the parked-missile list - with no
+       parked list (old artifacts, non-missile stockpiles) it falls back
+       to the plain white engine count */
     var stk=ZkrReplay.stockAt(u.stock,tm);
     if(stk>0){
       cx.font="bold "+(18*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
       cx.textAlign="center";cx.textBaseline="middle";
       cx.strokeStyle="#000";cx.lineWidth=2*DPR/VIEW.z;
-      cx.strokeText(String(stk),x,y+r+10*DPR/VIEW.z);
-      cx.fillStyle="#fff";
-      cx.fillText(String(stk),x,y+r+10*DPR/VIEW.z);
+      var types=ZkrReplay.stockTypesAt(u.stockUnits,tm);
+      if(types.length>0){
+        /* mixed: measure " + " joins, lay the numbers left-to-right
+           centered on the icon; single type: its count alone */
+        var parts=[];
+        for(var ti=0;ti<types.length;ti++){
+          parts.push({txt:String(types[ti].n),col:"rgb("+types[ti].col+")"});
+        }
+        var joinW=cx.measureText(" + ").width;
+        var totalW=parts.reduce(function(w,p){return w+cx.measureText(p.txt).width;},0)+joinW*(parts.length-1);
+        var nx=x-totalW/2;
+        for(var pi=0;pi<parts.length;pi++){
+          var pw=cx.measureText(parts[pi].txt).width;
+          cx.strokeText(parts[pi].txt,nx+pw/2,y+r+10*DPR/VIEW.z);
+          cx.fillStyle=parts[pi].col;
+          cx.fillText(parts[pi].txt,nx+pw/2,y+r+10*DPR/VIEW.z);
+          nx+=pw;
+          if(pi<parts.length-1){
+            cx.strokeText(" + ",nx+joinW/2,y+r+10*DPR/VIEW.z);
+            cx.fillStyle="#fff";
+            cx.fillText(" + ",nx+joinW/2,y+r+10*DPR/VIEW.z);
+            nx+=joinW;
+          }
+        }
+        /* the warhead name reads only when the stock is a single type -
+           with mixed stock the coloured numbers already speak */
+        if(types.length===1){
+          var tn=types[0].name;
+          cx.font=(13.5*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
+          cx.strokeText(tn,x,y+r+26*DPR/VIEW.z);
+          cx.fillStyle="rgb("+types[0].col+")";
+          cx.fillText(tn,x,y+r+26*DPR/VIEW.z);
+        }
+      }else{
+        cx.strokeText(String(stk),x,y+r+10*DPR/VIEW.z);
+        cx.fillStyle="#fff";
+        cx.fillText(String(stk),x,y+r+10*DPR/VIEW.z);
+        var sn=ZkrReplay.stockNameAt(u.stockUnits,tm);
+        if(sn){
+          cx.font=(13.5*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
+          cx.strokeText(sn,x,y+r+26*DPR/VIEW.z);
+          cx.fillStyle="#fff";
+          cx.fillText(sn,x,y+r+26*DPR/VIEW.z);
+        }
+      }
       cx.textAlign="start";cx.textBaseline="alphabetic";cx.lineWidth=1;
     }
     /* under construction: icon-width yellow build bar (3 px, black
@@ -1484,6 +1559,87 @@ function draw(model,tm){profSeg("backdrop");
     }
   });
   cx.restore(); /* leave the world transform before the DOM-side updates */
+  /* ---- selected unit info box: fixed-size screen-space overlay ---- */
+  if(SEL){
+    var sp=SEL.posAt(tm);
+    /* a DEAD selected unit keeps its box: anchored at the death spot
+       (where the white X sits) with the portrait desaturated; posAt
+       refuses tm>=died, so the anchor comes from the track directly */
+    var selDead=!sp&&SEL.died>0&&tm>=SEL.died;
+    var ap=sp||(selDead&&SEL.track&&SEL.track.n?ZkrReplay.trackAt(SEL.track,SEL.died-0.02):null);
+    if(ap){
+      var sx=lastFit.ox+VIEW.px+ap.x*lastFit.fw*VIEW.z;
+      var sy=lastFit.oy+VIEW.py+ap.y*lastFit.fh*VIEW.z;
+      var bw=210*DPR,bh=88*DPR;
+      var bx=Math.min(sx+14,Wc-bw-8),by=Math.max(8,Math.min(sy-bh/2,Hc-bh-8));
+      cx.fillStyle="rgba(0,0,0,.65)";
+      cx.fillRect(bx,by,bw,bh);
+      cx.strokeStyle="rgba(255,255,255,.25)";cx.lineWidth=1*DPR;
+      cx.strokeRect(bx,by,bw,bh);
+      /* the 9:11 build picture the game's own selection portrait shows,
+         radar icon as fallback; drawn through the same tint cache so the
+         portrait reads in the owner's colour; a dead selection reads in
+         GREYSCALE (posAt refuses the dead, so the box's own dead anchor
+         drives it) */
+      if(selDead)cx.filter="grayscale(1)";
+      var pim=SEL.def?ZkrReplay.unitPicFor(SEL.def):null;
+      if(pim&&pim.complete&&pim.naturalWidth)cx.drawImage(pim,bx+8*DPR,by+8*DPR,30*DPR,34*DPR);
+      else{
+        var im=SEL.icon?ZkrReplay.iconFor(SEL.icon):null;
+        if(im&&im.complete&&im.naturalWidth)cx.drawImage(im,bx+8*DPR,by+8*DPR,28*DPR,28*DPR);
+      }
+      if(selDead)cx.filter="none";
+      cx.font=(12*DPR)+"px system-ui,sans-serif";
+      cx.fillStyle="#ddd";cx.textAlign="left";cx.textBaseline="top";
+      cx.fillText(SEL.name||(SEL.id!==undefined?"Unit #"+SEL.id:""),bx+46*DPR,by+8*DPR);
+      /* unit cost with the game's own cost icon (the H-beam with the
+         lightning, LuaUI/Images/costIcon.png) instead of the "m" suffix */
+      var costVal=Math.round((SEL.metalValue>0?SEL.metalValue:SEL.metalCost||0)*(SEL.hpMax||1));
+      if(costImg&&costImg.complete&&costImg.naturalWidth)cx.drawImage(costImg,bx+46*DPR,by+25*DPR,13*DPR,13*DPR);
+      cx.fillStyle="#9aa0a6";
+      cx.fillText(String(costVal),bx+62*DPR,by+26*DPR);
+      cx.fillStyle="#ff4d4d";
+      /* kills + the metal value killed, accumulated TO THE CURRENT
+         PLAYBACK MOMENT: the kill log is a time-sorted event array with
+         a metal prefix sum, binary-searched here; whole-game totals
+         only when the model carries no log */
+      var kn=SEL.kills||0,km=SEL.killsMetal||0;
+      if(SEL.killLog&&SEL.killLog.t.length){
+        var kl=SEL.killLog,klo=0,khi=kl.t.length;
+        while(klo<khi){var kmid=(klo+khi)>>1;if(kl.t[kmid]<=t)klo=kmid+1;else khi=kmid;}
+        kn=klo;km=klo>0?kl.pre[klo-1]:0;
+      }
+      var killTxt="Kills: "+kn+(kn>0&&km>0?
+        " ("+(km>=1000?(Math.round(km/100)/10)+"k":km)+")":"");
+      cx.fillText(killTxt,bx+46*DPR,by+44*DPR);
+      if(kn>=5){
+        cx.fillStyle="#ffd21f";
+        cx.fillText("Veteran",bx+46*DPR+cx.measureText(killTxt).width+12*DPR,by+44*DPR);
+      }
+      /* owner: the player's nick in their team colour, like the feed */
+      var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===SEL.team;})
+        .map(function(p){return p.name;}).join(" / ");
+      if(owner){
+        cx.fillStyle="rgb("+teamColorStr(SEL.team)+")";
+        cx.fillText("owner: "+owner,bx+46*DPR,by+62*DPR);
+      }
+    }
+  }
+  /* dead selected units: white X marker at the death spot — posAt refuses
+     tm>=died, so the position comes from the track one probe-step back */
+  if(SEL&&SEL.died>0&&tm>=SEL.died&&lastFit){
+    var dsp=SEL.track&&SEL.track.n?ZkrReplay.trackAt(SEL.track,SEL.died-0.02):null;
+    if(dsp){
+      var dx=lastFit.ox+VIEW.px+dsp.x*lastFit.fw*VIEW.z;
+      var dy=lastFit.oy+VIEW.py+dsp.y*lastFit.fh*VIEW.z;
+      cx.strokeStyle="rgba(255,255,255,.85)";cx.lineWidth=2*DPR;
+      var ds=8*DPR;
+      cx.beginPath();
+      cx.moveTo(dx-ds,dy-ds);cx.lineTo(dx+ds,dy+ds);
+      cx.moveTo(dx+ds,dy-ds);cx.lineTo(dx-ds,dy+ds);
+      cx.stroke();
+    }
+  }
   profSeg("dom-stats");
   renderUnitStats(model,liveStats,tm);
   document.getElementById("frameInfo").textContent="frame "+Math.round(tm*30);
@@ -1758,6 +1914,31 @@ function zoomAt(sx,sy,factor){
   function endPtr(e){delete ptrs[e.pointerId];if(drag&&drag[0]===e.pointerId)drag=null;
     if(Object.keys(ptrs).length!==2)lastPinch=0;}
   cv.addEventListener("pointerup",endPtr);cv.addEventListener("pointercancel",endPtr);
+
+  /* ---- unit selection: tap picks, tap-empty clears, Escape clears ---- */
+  var selDown=null;
+  cv.addEventListener("pointerdown",function(e){
+    selDown=[e.clientX,e.clientY,performance.now()];
+  });
+  cv.addEventListener("pointerup",function(e){
+    if(!selDown)return;
+    var dx=e.clientX-selDown[0],dy=e.clientY-selDown[1],dt=performance.now()-selDown[2];
+    selDown=null;
+    /* a tap: short, and the pointer never travelled into a pan */
+    if(Math.hypot(dx,dy)>6||dt>400)return;
+    var fit=lastFit;if(!fit||!MODEL)return;
+    var p=cssToDevice(e.clientX,e.clientY),best=null,bd=1e9;
+    MODEL.units.forEach(function(u){
+      if(u.died>0&&t>=u.died)return;
+      var up=u.posAt(t);if(!up)return;
+      var ux=fit.ox+VIEW.px+up.x*fit.fw*VIEW.z,uy=fit.oy+VIEW.py+up.y*fit.fh*VIEW.z;
+      var d=Math.hypot(ux-p[0],uy-p[1]);
+      if(d<bd){bd=d;best=u;}
+    });
+    SEL=(best&&bd<=Math.max(16*DPR,14*VIEW.z))?best:null;
+    if(!playing)drawFrame();
+  });
+  window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
 })();
 
 /* hover tracking: the raw device-space pointer position, outside the drag
@@ -1864,6 +2045,7 @@ function renderUnitStats(model,live,tm){
 
 function installModel(model){
   MODEL=model;
+  SEL=null; /* the old replay's selected unit must not keep drawing */
   resetView(); /* each replay starts unzoomed and centered */
   document.getElementById("timeline").max=model.END;
   /* switching artifacts drops the render-signature caches: the counts
@@ -1878,6 +2060,7 @@ function installModel(model){
   document.getElementById("chip").textContent=model.synthetic?"10 min/s preview (synthetic)":"rendering "+(curReplay?curReplay.art:"battle.zkr")+" ("+model.units.length+" units)";
   renderTeams(model);
   ZkrReplay.setUnitIconBase("icons/");
+  ZkrReplay.setUnitPicBase("unitpics/");
   if(!model.synthetic)warnMissingIcons(model);
   t=0;pb.textContent="\u25b6 Play";playing=false;drawFrame();
 }

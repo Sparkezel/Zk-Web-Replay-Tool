@@ -1492,3 +1492,49 @@ test("EMP impacts: beam rings anchor at the struck unit, Paladin rockets ring at
   assert.ok(Math.abs(rocketRing.x - 11000 / 16384) < 1e-4 && Math.abs(rocketRing.y - 11000 / 16384) < 1e-4,
     "the Paladin's EMP rockets ring at their impact (the last flight sample)");
 });
+
+test("commander morph chain: name keeps the chassis + level, kills accumulate across levels", async () => {
+  const snap = syntheticSnapshot();
+  // a Guardian base commander morphs at frame 900 into its level-1 def
+  // (generated defs carry no humanName - the viewer must compose it)
+  snap.unitDefs.set(20, { defID: 20, name: "dynsupport_base", humanName: "Guardian", metalCost: 1100, health: 3000, canMove: true, iconType: "comm" });
+  snap.unitDefs.set(21, { defID: 21, name: "dynsupport1_guardian", humanName: "dynsupport1", metalCost: 1100, health: 3400, canMove: true, iconType: "comm" });
+  snap.unitDefs.set(22, { defID: 22, name: "raiderraider", humanName: "Glaive", metalCost: 90, health: 150, canMove: true, iconType: "raider" });
+  snap.units.set(20, { unitID: 20, defID: 20, samples: [
+    { frame: 6, x: 4096, z: 8192, hp: 255, build: 255 },
+    { frame: 894, x: 4096, z: 8192, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 20, int1: 20, int2: 0, int3: -1 });
+  snap.events.push({ kind: "death", frame: 900, unitID: 20, int1: -1, int2: 0, int3: -1 });
+  snap.units.set(21, { unitID: 21, defID: 21, samples: [
+    { frame: 900, x: 4096, z: 8192, hp: 255, build: 255 },
+    { frame: 2700, x: 4096, z: 8192, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 900, unitID: 21, int1: 21, int2: 0, int3: -1 });
+  // pre-morph kill credited to the base stage, post-morph kill to the level def
+  snap.units.set(22, { unitID: 22, defID: 22, samples: [
+    { frame: 6, x: 4100, z: 8200, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 22, int1: 22, int2: 1, int3: -1 });
+  snap.events.push({ kind: "death", frame: 600, unitID: 22, int1: 20, int2: 1, int3: -1 });
+  snap.units.set(23, { unitID: 23, defID: 22, samples: [
+    { frame: 1000, x: 4100, z: 8200, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 1000, unitID: 23, int1: 22, int2: 1, int3: -1 });
+  snap.events.push({ kind: "death", frame: 1200, unitID: 23, int1: 21, int2: 1, int3: -1 });
+  const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(buildZkrFromResim(snap, { projectiles: "heavy" })))));
+  const base = model.units.find((u) => u.id === 20)!;
+  const lvl1 = model.units.find((u) => u.id === 21)!;
+  assert.equal(base.name, "Guardian", "the base stage keeps its profile name");
+  assert.equal(lvl1.name, "Guardian lvl 2", "the generated level def reads as chassis + in-game level");
+  assert.equal(base.morph, true);
+  // kills chain through the morph: the level-1 commander carries the
+  // base stage's kill; the pre-morph stage keeps only its own
+  assert.equal(lvl1.kills, 2, "morphed commander accumulates kills across levels");
+  assert.equal(lvl1.killsMetal, 180, "and the kill metal with them");
+  assert.ok(lvl1.killLog && lvl1.killLog.t.length === 2);
+  assert.ok(Math.abs(lvl1.killLog.t[0] - 20) < 0.01 && Math.abs(lvl1.killLog.t[1] - 40) < 0.01,
+    "the chained log stays time-sorted (pre-morph kill first)");
+  assert.equal(base.kills, 1, "the pre-morph stage keeps its own kills");
+  assert.equal(base.killLog!.t.length, 1, "and only its own log");
+});
