@@ -2534,6 +2534,9 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, stockNameAt, stockTypesAt,
+    engAt, stockAt,
+    /* PRs #69/#70 also touch the export list (dmgAt / ecoAt): my stock
+       helpers sit on their OWN line so the branches merge conflict-free */
+    stockNameAt, stockTypesAt,
   };
 })(typeof window !== "undefined" ? window : globalThis);
