@@ -834,6 +834,16 @@
       const info = d !== undefined ? udef.get(d) : null;
       return info ? info.name : null;
     };
+    /* kill metal: the victim's build cost, credited to its killer alongside
+       the kill count (a kill feed's value, not just its tally) */
+    const killsMetalByUnit = new Map();
+    for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+      if (r.kind !== "death" || r.int1 < 0) continue;
+      const vd = defByUnit.get(r.unitID);
+      const vi = vd !== undefined ? udef.get(vd) : null;
+      const cost = vi && vi.metalCost > 0 ? vi.metalCost : 0;
+      if (cost) killsMetalByUnit.set(r.int1, (killsMetalByUnit.get(r.int1) ?? 0) + cost);
+    }
 
     /* ZK morphs destroy the old unit and spawn its target at the same spot
        in the same frame; EVNT carries only death, so morphs read as
@@ -1368,13 +1378,19 @@
        missile move to its silo; a missile with no silo (The Hole's
        independent spawn pile) keeps its own kills. */
     const siloExtraKills = new Map();
+    const siloExtraKillMetal = new Map();
     for (const [mUid, sUid] of siloOfMissile) {
       const k = killsByUnit.get(mUid) ?? 0;
       if (k > 0) siloExtraKills.set(sUid, (siloExtraKills.get(sUid) ?? 0) + k);
+      const km = killsMetalByUnit.get(mUid) ?? 0;
+      if (km > 0) siloExtraKillMetal.set(sUid, (siloExtraKillMetal.get(sUid) ?? 0) + km);
     }
     const unitKills = (unitID) =>
       siloOfMissile.has(unitID) ? 0
         : (killsByUnit.get(unitID) ?? 0) + (siloExtraKills.get(unitID) ?? 0);
+    const unitKillsMetal = (unitID) =>
+      siloOfMissile.has(unitID) ? 0
+        : (killsMetalByUnit.get(unitID) ?? 0) + (siloExtraKillMetal.get(unitID) ?? 0);
 
     const units = (artifact.pos ? artifact.pos.units : []).map((u) => {
       const info = udef.get(u.defID);
@@ -1427,6 +1443,8 @@
            warhead kills of a silo's parked missiles credit the silo
            (see unitKills above) */
         kills: unitKills(u.unitID),
+        /* the metal value of those kills: the victims' build costs */
+        killsMetal: unitKillsMetal(u.unitID),
         born: toSec(u.firstFrame),
         died: deathByUnit.has(u.unitID) ? toSec(deathByUnit.get(u.unitID)) : -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */
@@ -1980,7 +1998,10 @@
             if (dt < q.t || dt > q.t + q.dur) continue;
             if (Math.hypot((vp.x - q.x) * wmw, (vp.y - q.y) * wmh) > q.r) continue;
             const owner = unitById.get(siloOfMissile.get(q.src) ?? q.src);
-            if (owner) owner.kills = (owner.kills ?? 0) + 1;
+            if (owner) {
+              owner.kills = (owner.kills ?? 0) + 1;
+              if (v.metalCost > 0) owner.killsMetal = (owner.killsMetal ?? 0) + v.metalCost;
+            }
             break;
           }
         }

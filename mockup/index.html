@@ -1572,10 +1572,13 @@ function draw(model,tm){profSeg("backdrop");
       cx.fillStyle="#9aa0a6";
       cx.fillText(String(costVal),bx+62*DPR,by+26*DPR);
       cx.fillStyle="#ff4d4d";
-      cx.fillText("Kills: "+(SEL.kills||0),bx+46*DPR,by+44*DPR);
+      /* kills + the metal value of what was killed (victims' build costs) */
+      var killTxt="Kills: "+(SEL.kills||0)+((SEL.kills||0)>0&&SEL.killsMetal>0?
+        " ("+(SEL.killsMetal>=1000?(Math.round(SEL.killsMetal/100)/10)+"k":SEL.killsMetal)+")":"");
+      cx.fillText(killTxt,bx+46*DPR,by+44*DPR);
       if(SEL.kills>=5){
         cx.fillStyle="#ffd21f";
-        cx.fillText("Veteran",bx+46*DPR+cx.measureText("Kills: "+SEL.kills).width+12*DPR,by+44*DPR);
+        cx.fillText("Veteran",bx+46*DPR+cx.measureText(killTxt).width+12*DPR,by+44*DPR);
       }
       /* owner: the player's nick in their team colour, like the feed */
       var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===SEL.team;})

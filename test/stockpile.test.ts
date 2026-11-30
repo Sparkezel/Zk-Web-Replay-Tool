@@ -213,5 +213,7 @@ test("silo kill attribution: warhead blast kills and Inferno burn-outs credit th
   const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(buildZkrFromResim(snap, { projectiles: "heavy" })))));
   const silo = model.units.find((u) => u.id === 90)!;
   assert.equal(silo.kills, 2, "the blast kill and the burn-out kill both credit the silo");
+  assert.equal(silo.killsMetal, 600, "both victims' 300-metal build costs credit the silo");
   assert.equal(model.units.find((u) => u.id === 91)!.kills, 0, "the warhead unit itself carries no kills");
+  assert.equal(model.units.find((u) => u.id === 91)!.killsMetal, 0, "the warhead unit carries no kill metal either");
 });
