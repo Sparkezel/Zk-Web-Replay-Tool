@@ -1434,36 +1434,6 @@ function draw(model,tm){profSeg("backdrop");
        (antinuke.png, tinted team colour): it is a real unit whose
        placement matters, its coverage is told by the circle, and a bare
        ring marker reads as a nobody-dot */
-        /* constructor units: black/yellow hazard-stripe plate behind the
-       icon (the round icon leaves the striped corners peeking out);
-       stripes drawn manually at a spacing relative to r so they stay
-       readable at every zoom - one fill + one clipped stroke per unit */
-    if(u.icon&&HAZARD_ICONS[u.icon]){
-      var pw=r*1.34;
-      cx.save();
-      cx.beginPath();
-      var prr=pw*0.24;
-      cx.moveTo(x-pw+prr,y-pw);
-      cx.arcTo(x+pw,y-pw,x+pw,y+pw,prr);
-      cx.arcTo(x+pw,y+pw,x-pw,y+pw,prr);
-      cx.arcTo(x-pw,y+pw,x-pw,y-pw,prr);
-      cx.arcTo(x-pw,y-pw,x+pw,y-pw,prr);
-      cx.closePath();
-      cx.fillStyle="#161616";
-      cx.fill();
-      cx.clip();
-      var sp=Math.max(1.2,pw/3.2);
-      cx.beginPath();
-      for(var hk=-3;hk<=4;hk++){
-        var sx=x-pw+hk*sp*1.6;
-        cx.moveTo(sx,y+pw);
-        cx.lineTo(sx+2*pw,y-pw);
-      }
-      cx.lineWidth=sp*0.62;
-      cx.strokeStyle="#ffd21f";
-      cx.stroke();
-      cx.restore();
-    }
     var tinted=img?ZkrReplay.tintIcon(img,mCol):null;
     if(tinted){
       cx.drawImage(tinted,x-r,y-r,r*2,r*2);
