@@ -1241,19 +1241,79 @@
       }
     }
 
-    /* stocked missile name per silo: the def of whatever the silo last
-       spawned (all stockpiled silo missiles carry one defID), read from
-       the spawn events' builder link */
-    const stockNameByUnit = new Map();
-    if (artifact.evnt && artifact.evnt.records) {
-      for (const r of artifact.evnt.records) {
-        if (r.kind !== "spawn") continue;
-        const silo = builderByUnit.get(r.unitID);
-        if (silo === undefined) continue;
-        const info = udef.get(r.int1);
-        if (info) stockNameByUnit.set(silo, info.humanName || info.name);
+    /* stocked missile name per silo (#47/#68): real recordings NEVER
+       carry the spawn builder (Spring's UnitCreated has no builder
+       parameter and the recorder does not hook UnitFromFactory, so
+       builderByUnit reads -1 on every real artifact - measured: all
+       225 spawn rows of The Hole have int3 -1). The name comes from
+       the missile UNITS parked at the silo instead: silo-stockpiled
+       missiles are real map units that sit parked until launch - the
+       engine's unit spreading piles a dense silo field's whole stock
+       into one shared area (832-1397 el out on The Hole), so the
+       pairing radius below covers pile + spread and every silo within
+       it shares those names. Collected
+       per silo as a spawn-ordered list and
+       read time-aware via stockNameAt (a silo can switch types
+       mid-game; launched missiles stop naming the stock) */
+    const dimsS = artifact.meta && artifact.meta.map ? artifact.meta.map.dims : null;
+    const smw = dimsS && dimsS[0] > 0 ? dimsS[0] : 16384;
+    const smh = dimsS && dimsS[1] > 0 ? dimsS[1] : smw;
+    const stockParkedBySilo = new Map();
+    {
+      const siloPos = new Map();
+      for (const uu of (artifact.pos ? artifact.pos.units : [])) {
+        if (stockByUnit.has(uu.unitID) && uu.samples.n)
+          siloPos.set(uu.unitID, { x: uu.samples.x[0], y: uu.samples.y[0] });
       }
+      for (const uu of (artifact.pos ? artifact.pos.units : [])) {
+        const info = udef.get(uu.defID);
+        if (!info || !MISSILE_UNIT_DEFS.has(info.name) || !uu.samples.n) continue;
+        /* the parked spot: before launch the missile never moves from
+           its spawn position (launch detection uses the staging corner)
+           - a never-launched missile that DIED in its silo still names
+           the stock it was part of */
+        const mx = uu.samples.x[0], mz = uu.samples.y[0];
+        /* attach to EVERY silo within the pairing radius: a dense silo
+           field parks its whole stock in ONE shared pile (measured on
+           The Hole: 25 grid silos, all 150 missiles piled 832-1397 el
+           from the grid), so any per-silo split of a shared pile is a
+           coin flip - a cluster shares the cluster's label, a lone silo
+           gets exactly its own missiles */
+        for (const [siloId, sp] of siloPos) {
+          const d = Math.hypot((sp.x - mx) * smw, (sp.y - mz) * smh);
+          if (d > 2500) continue;   /* pile radius + grid spread + slack */
+          if (!stockParkedBySilo.has(siloId)) stockParkedBySilo.set(siloId, []);
+          stockParkedBySilo.get(siloId).push({
+            tm: toSec(uu.firstFrame),
+            launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
+            name: info.humanName || info.name,
+          });
+        }
+      }
+      for (const list of stockParkedBySilo.values()) list.sort((a, b) => a.tm - b.tm);
     }
+    let nWreckEvents = 0;
+    /* staging corpses are filtered by POSITION + TIME, never by position
+       alone: real combat happens in map corners too (Otago: a Jumpjet
+       Factory and two neighbours died inside the same bands), so a corner
+       feature is staging carrion only when a LAUNCHED missile actually
+       died around that frame (corpse and unit death are the same engine
+       sweep). Artifacts with no missile launches keep every feature. */
+    const missileDeathFrames = [...launchTmByUnit.keys()]
+      .map((id) => (deathByUnit.has(id) ? deathByUnit.get(id) : -1))
+      .filter((f) => f >= 0)
+      .sort((a, b) => a - b);
+    const nearMissileDeath = (f) => {
+      if (!missileDeathFrames.length) return false;
+      let lo = 0, hi = missileDeathFrames.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (missileDeathFrames[mid] < f) lo = mid + 1; else hi = mid;
+      }
+      const hi2 = missileDeathFrames[lo];
+      const lo2 = lo > 0 ? missileDeathFrames[lo - 1] : hi2;
+      return Math.abs(hi2 - f) <= 36 || Math.abs(lo2 - f) <= 36;
+    };
 
     const units = (artifact.pos ? artifact.pos.units : []).map((u) => {
       const info = udef.get(u.defID);
@@ -1299,7 +1359,8 @@
         /* stockpile count track {n, t, c} or null (read with stockAt) */
         stock: stockByUnit.get(u.unitID) ?? null,
         /* stocked missile's humanName (silos): labels the stock counter */
-        stockName: stockNameByUnit.get(u.unitID) ?? null,
+        /* parked-missile list for stockNameAt (silos): [{tm, launch, name}] */
+        stockUnits: stockParkedBySilo.get(u.unitID) ?? null,
         /* kills credited to this unit: EVNT death rows carry the killer's
            unitID in int1 (>= 0 = a real kill, -1 = environment/self) */
         kills: killsByUnit.get(u.unitID) ?? 0,
@@ -1332,28 +1393,7 @@
     const dimsW = artifact.meta && artifact.meta.map ? artifact.meta.map.dims : null;
     const wmw = dimsW && dimsW[0] > 0 ? dimsW[0] : 16384;
     const wmh = dimsW && dimsW[1] > 0 ? dimsW[1] : wmw;
-    let nWreckEvents = 0;
-    /* staging corpses are filtered by POSITION + TIME, never by position
-       alone: real combat happens in map corners too (Otago: a Jumpjet
-       Factory and two neighbours died inside the same bands), so a corner
-       feature is staging carrion only when a LAUNCHED missile actually
-       died around that frame (corpse and unit death are the same engine
-       sweep). Artifacts with no missile launches keep every feature. */
-    const missileDeathFrames = [...launchTmByUnit.keys()]
-      .map((id) => (deathByUnit.has(id) ? deathByUnit.get(id) : -1))
-      .filter((f) => f >= 0)
-      .sort((a, b) => a - b);
-    const nearMissileDeath = (f) => {
-      if (!missileDeathFrames.length) return false;
-      let lo = 0, hi = missileDeathFrames.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (missileDeathFrames[mid] < f) lo = mid + 1; else hi = mid;
-      }
-      const hi2 = missileDeathFrames[lo];
-      const lo2 = lo > 0 ? missileDeathFrames[lo - 1] : hi2;
-      return Math.abs(hi2 - f) <= 36 || Math.abs(lo2 - f) <= 36;
-    };
+
     const wreckByFeature = new Map();
     /* staging corpses stay dead even if a later MOVEMENT row arrives for
        the same feature id — without this the update row would resurrect
@@ -2212,6 +2252,24 @@
     return { x: path.x[i], y: path.y[i], z: path.z[i] };
   }
 
+  /** stocked missile's display name at tm: the LATEST parked missile of
+      the silo that spawned at-or-before tm and has not launched by tm
+      (launched warheads stop naming the remaining stock); when every
+      parked missile of the latest type has launched, the last launched
+      type keeps naming the count that is still draining (the engine's
+      stockpile count lags the launch on the same probe tick) */
+  function stockNameAt(list, tm) {
+    if (!list || !list.length) return null;
+    let cur = null;
+    for (const m of list) {
+      if (m.tm > tm) break;
+      if (m.launch >= 0 && tm >= m.launch) continue;
+      cur = m;
+    }
+    if (!cur) for (const m of list) { if (m.launch >= 0 && tm >= m.launch) cur = m; }
+    return cur ? cur.name : null;
+  }
+
   /** stockpile count at time tm from a {n, t, c} step track (0 before the first step) */
   function stockAt(track, tm) {
     if (!track) return 0;
@@ -2228,6 +2286,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt,
+    engAt, stockAt, stockNameAt,
   };
 })(typeof window !== "undefined" ? window : globalThis);

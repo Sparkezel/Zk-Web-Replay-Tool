@@ -90,3 +90,58 @@ test("Missile Silo count comes from the missiles it built: finished, not launche
   const at = (f: number) => ZkrReplay.stockAt(silo.stock, f / 30);
   assert.deepEqual([at(200), at(300), at(600), at(899), at(900), at(1199), at(1200), at(2000)], [0, 1, 2, 2, 1, 1, 0, 0]);
 });
+
+test("stocked missile name: parked-missile pairing is time-aware, clusters share the pile (#47/#68)", async () => {
+  const snap = syntheticSnapshot();
+  snap.unitDefs.set(80, { defID: 80, name: "staticnuke", metalCost: 3500, health: 4000, canMove: false, iconType: "nuke", humanName: "Trinity" });
+  snap.unitDefs.set(81, { defID: 81, name: "tacnuke", metalCost: 0, health: 100, canMove: true, iconType: "cruisemissilesmall", humanName: "Eos" });
+  snap.unitDefs.set(82, { defID: 82, name: "empmissile", metalCost: 0, health: 100, canMove: true, iconType: "cruisemissilesmall", humanName: "Shockley" });
+  // one Trinity with a stock track
+  snap.units.set(80, { unitID: 80, defID: 80, samples: [
+    { frame: 6, x: 4000, z: 4000, hp: 255, build: 255 },
+    { frame: 3000, x: 4000, z: 4000, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 6, unitID: 80, int1: 80, int2: 0, int3: -1 });
+  const { ingestLine } = require("../dist/daemon/events.js");
+  ingestLine(snap, 'ZKR {"t":"stk","p":[[80,120,1]]}');
+  ingestLine(snap, 'ZKR {"t":"stk","p":[[80,600,2]]}');
+  // missile A (Eos): parked 1200 el from the silo at frame 300, launched at 900
+  // (staging corner jump fits the s16 delta)
+  snap.units.set(81, { unitID: 81, defID: 81, samples: [
+    { frame: 300, x: 5200, z: 4000, hp: 255, build: 255 },
+    { frame: 899, x: 5200, z: 4000, hp: 255, build: 255 },
+    { frame: 900, x: 16384, z: 0, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 300, unitID: 81, int1: 81, int2: 0, int3: -1 });
+  // missile B (Shockley): parks at frame 600, stays
+  snap.units.set(82, { unitID: 82, defID: 82, samples: [
+    { frame: 600, x: 5000, z: 4200, hp: 255, build: 255 },
+    { frame: 3000, x: 5000, z: 4200, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 600, unitID: 82, int1: 82, int2: 0, int3: -1 });
+  // a parked missile with NO silo within the pairing radius stays unnamed
+  snap.units.set(83, { unitID: 83, defID: 81, samples: [
+    { frame: 700, x: 1000, z: 1000, hp: 255, build: 255 },
+    { frame: 3000, x: 1000, z: 1000, hp: 255, build: 255 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 700, unitID: 83, int1: 81, int2: 0, int3: -1 });
+  const model = ZkrReplay.artifactToModel(await ZkrReplay.parse(new Uint8Array(Buffer.from(buildZkrFromResim(snap, { projectiles: "heavy" })))));
+  const trinity = model.units.find((u) => u.id === 80)!;
+  assert.ok(trinity.stockUnits, "the silo carries a parked-missile list");
+  const name = (f: number) => ZkrReplay.stockNameAt(trinity.stockUnits, f / 30);
+  // before the first missile: nothing; Eos alone parks; once Shockley joins,
+  // the newest type names the mixed stock; Eos's launch changes nothing
+  // (Shockley remains); Shockley stays to the end
+  assert.equal(name(100), null, "no stock named before anything parks");
+  assert.equal(name(300), "Eos", "the parked Eos names the stock");
+  assert.equal(name(599), "Eos");
+  assert.equal(name(899), "Shockley", "mixed stock shows the newest parked type");
+  assert.equal(name(900), "Shockley", "the launched Eos changes nothing; Shockley remains");
+  assert.equal(name(3000), "Shockley");
+  // the orphaned far missile attached to no silo, and unit 83's own list is null
+  assert.equal(model.units.find((u) => u.id === 83)!.stockUnits, null,
+    "a parked missile beyond the pairing radius names no silo");
+  // pure helper edge: empty/absent list
+  assert.equal(ZkrReplay.stockNameAt(null, 5), null);
+  assert.equal(ZkrReplay.stockNameAt([], 5), null);
+});
