@@ -290,9 +290,6 @@
    16 red-orange for odd; each team gets the ramp slot of its position among
    the teams of its own allyteam, so sides never share colours */
 var T_COLORS = [ZkrReplay.TEAL16[0], ZkrReplay.WARM16[0], ZkrReplay.TEAL16[3], ZkrReplay.WARM16[3]];
-/* warhead colours for the silo stock label: Eos (EMP warhead) reads red,
-   Shockley (HE warhead) reads blue — anything else falls back to white */
-var WARHEAD_COLORS = { "Eos": "#ff5050", "Shockley": "#4d8dff" };
 /* the game's unit-cost icon (the H-beam with the lightning on top,
    LuaUI/Images/costIcon.png) for the info box cost line; top scope so
    draw() reaches it */
@@ -501,6 +498,10 @@ function buildArtifactModel(artifact){
       cls:u.cls||"combat",def:u.def,
       /* the info box reads these straight off the selected view unit */
       name:u.name,team:u.team,kills:u.kills||0,killsMetal:u.killsMetal||0,
+      /* parked-missile list: the per-type stock label (stockTypesAt/
+         stockNameAt) reads it; without it the label falls back to the
+         plain white engine count */
+      stockUnits:u.stockUnits||null,
       /* build fraction at the last track sample: what was actually
          invested when the unit died (nanoframe kills lost a fraction) */
       bdEnd:u.track.n?u.track.bd[u.track.n-1]/255:undefined,
@@ -1400,7 +1401,7 @@ function draw(model,tm){profSeg("backdrop");
         if(sn){
           cx.font=(13.5*DPR/VIEW.z).toFixed(2)+"px system-ui,sans-serif";
           cx.strokeText(sn,x,y+r+26*DPR/VIEW.z);
-          cx.fillStyle=WARHEAD_COLORS[sn]||"#fff";
+          cx.fillStyle="#fff";
           cx.fillText(sn,x,y+r+26*DPR/VIEW.z);
         }
       }
@@ -1566,7 +1567,7 @@ function draw(model,tm){profSeg("backdrop");
       }
       cx.font=(12*DPR)+"px system-ui,sans-serif";
       cx.fillStyle="#ddd";cx.textAlign="left";cx.textBaseline="top";
-      cx.fillText(SEL.name||("Unit #"+SEL.id),bx+46*DPR,by+8*DPR);
+      cx.fillText(SEL.name||(SEL.id!==undefined?"Unit #"+SEL.id:""),bx+46*DPR,by+8*DPR);
       /* unit cost with the game's own cost icon (the H-beam with the
          lightning, LuaUI/Images/costIcon.png) instead of the "m" suffix */
       var costVal=Math.round((SEL.metalValue>0?SEL.metalValue:SEL.metalCost||0)*(SEL.hpMax||1));
@@ -1586,7 +1587,7 @@ function draw(model,tm){profSeg("backdrop");
       var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===SEL.team;})
         .map(function(p){return p.name;}).join(" / ");
       if(owner){
-        cx.fillStyle=teamColorStr(SEL.team);
+        cx.fillStyle="rgb("+teamColorStr(SEL.team)+")";
         cx.fillText("owner: "+owner,bx+46*DPR,by+62*DPR);
       }
     }

@@ -126,6 +126,13 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
     { frame: 3000, x: 1000, z: 1000, hp: 255, build: 255 },
   ] });
   snap.events.push({ kind: "spawn", frame: 700, unitID: 83, int1: 81, int2: 0, int3: -1 });
+  // missile E: parked from frame 1000 but NEVER completed (nanoframe stuck at
+  // 39%) - the engine stock count never sees it, so neither may the label
+  snap.units.set(85, { unitID: 85, defID: 81, samples: [
+    { frame: 1000, x: 12005, z: 2025, hp: 255, build: 100 },
+    { frame: 2994, x: 12005, z: 2025, hp: 255, build: 100 },
+  ] });
+  snap.events.push({ kind: "spawn", frame: 1000, unitID: 85, int1: 81, int2: 0, int3: -1 });
   // missile C (a second Eos): parked from frame 240, killed in the silo at 800
   snap.units.set(84, { unitID: 84, defID: 81, samples: [
     { frame: 240, x: 12020, z: 2015, hp: 255, build: 255 },
@@ -163,6 +170,11 @@ test("stocked missile name: parked-missile pairing is time-aware, clusters share
   assert.deepEqual(types(901).map((t: any) => [t.name, t.n, t.col]),
     [["Shockley", 1, "72,214,255"]],
     "the launched Eos and the killed Eos are both gone; the parked Shockley remains");
+  // the never-completed Eos (frame 1000, stuck at 39%) neither names nor
+  // counts: only BUILT missiles are stock, mirroring the engine count
+  assert.equal(name(2400), "Shockley", "an unbuilt nanoframe does not name the stock");
+  assert.deepEqual(types(2400).map((t: any) => [t.name, t.n]), [["Shockley", 1]],
+    "an unbuilt nanoframe is not counted as stock (engine count parity)");
 });
 
 test("silo kill attribution: warhead blast kills and Inferno burn-outs credit the silo (#68)", async () => {

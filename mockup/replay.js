@@ -1326,10 +1326,21 @@
           if (d < bestD) { bestD = d; best = siloId; }
         }
         if (best === null || bestD > 150) continue;   /* real parking is 21-23 el */
+        /* build completion: the engine's stockpile count only counts
+           COMPLETED missiles, so the per-type label must not show a
+           missile before its nanoframe finishes (measured on the stress
+           replay: 21% of (silo,time) samples disagreed before this gate -
+           a silo mid-build on its first Inferno read "1" the engine said
+           0) */
+        let built = -1;
+        for (let k = 0; k < uu.samples.n; k++) {
+          if (uu.samples.bd[k] >= 255) { built = uu.samples.t[k]; break; }
+        }
         if (!stockParkedBySilo.has(best)) stockParkedBySilo.set(best, []);
         stockParkedBySilo.get(best).push({
           uid: uu.unitID,
           tm: toSec(uu.firstFrame),
+          built,
           launch: launchTmByUnit.has(uu.unitID) ? launchTmByUnit.get(uu.unitID) : -1,
           /* a missile killed in its silo stops counting from its death */
           died: deathByUnit.has(uu.unitID) ? toSec(deathByUnit.get(uu.unitID)) : -1,
@@ -1870,17 +1881,19 @@
       }
       if (cand) p.tgt = { x: cand.x, z: cand.z };
     }
-    /* launched missile units by team + launch time: pairs a warhead
-       FLIGHT to its stockpiled missile unit. PROJ rows carry the owner
-       TEAM, not the owner unit, and the staging-corner teleport and the
-       projectile spawn are the same engine moment, so same team +
-       |flight born - launch| <= 2.5 s pairs them. Within a same-team
-       volley the nearest launch wins; a volley can mix silos of one
-       team, so the pair can be a sibling's - still the right team and
-       the right story. Only the Inferno pairing is load-bearing (burn
-       kill attribution below); the blast kills come from EVNT directly */
+    /* launched INFERNO missiles by team + launch time: pairs a burn patch
+       to its warhead unit. PROJ rows carry the owner TEAM, not the owner
+       unit, and the staging-corner teleport and the projectile spawn are
+       the same engine moment, so same team + |flight born - launch| <=
+       2.5 s pairs them. Gated on napalmmissile ONLY: pairing across types
+       misattributed a patch to a Shockley launched in the same window and
+       sent its 9 burn kills to the wrong silo (measured on battle2);
+       within a same-team Inferno volley the nearest launch wins, and a
+       volley can mix silos of one team, so the pair can be a sibling's -
+       still the right team and the right story */
     const missileLaunchList = [];
     for (const [mUid, lt] of launchTmByUnit) {
+      if (defNameOfUnit(mUid) !== "napalmmissile") continue;
       missileLaunchList.push({ uid: mUid, t: lt,
         team: teamByUnit.has(mUid) ? teamByUnit.get(mUid) : 0 });
     }
@@ -1989,6 +2002,11 @@
         const unitById = new Map(units.map((u) => [u.id, u]));
         for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
           if (r.kind !== "death" || r.int1 >= 0) continue;
+          /* the gameover sweep mass-destroys survivors with killer -1:
+             never attribute sweep deaths to a patch that happens to still
+             be burning (an Inferno landing <45 s before gameover would
+             otherwise credit the whole surviving army to the silo) */
+          if (gameOverFrame >= 0 && r.frame >= gameOverFrame) continue;
           const v = unitById.get(r.unitID);
           if (!v || !v.track || !v.track.n) continue;
           const dt = toSec(r.frame);
@@ -2401,6 +2419,9 @@
     let cur = null;
     for (const m of list) {
       if (m.tm > tm) break;
+      /* an unbuilt nanoframe is not stock yet (built -1 = never finished:
+      a missile killed mid-build never names the stock) */
+      if (m.built !== undefined && (m.built < 0 || m.built > tm)) continue;
       if (m.launch >= 0 && tm >= m.launch) continue;
       if (m.died >= 0 && tm >= m.died) continue;
       cur = m;
@@ -2419,6 +2440,9 @@
     const by = new Map();
     for (const m of list) {
       if (m.tm > tm) continue;
+      /* only COMPLETED missiles count, mirroring the engine's stockpile
+         track (see the parked pairing's built column) */
+      if (m.built !== undefined && (m.built < 0 || m.built > tm)) continue;
       if (m.launch >= 0 && tm >= m.launch) continue;
       if (m.died >= 0 && tm >= m.died) continue;
       if (!by.has(m.key)) by.set(m.key, { key: m.key, name: m.name, col: null, n: 0 });
