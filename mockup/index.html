@@ -351,8 +351,12 @@ var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbui
    (scoutplane), Owl (radarplane) and their kin; combat units below get
    copper, constructors get the hazard plate, econ/comms/factories none */
 var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
-  amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1};
-function isSilverIcon(ic){return SILVER_ICONS[ic]===1||String(ic||"").indexOf("scout")>=0;}
+  amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1,scoutplane:1};
+/* NO blanket *scout* rule: every scout-icon unit is an armed raider (Dart,
+   Flea, Kodachi, Gnat, Widow, Dagger, Cutter) and reads combat/copper;
+   scoutplane stays silver - Sparrow/Pigeon are the unarmed jammer/radar
+   scout planes the class is for */
+function isSilverIcon(ic){return SILVER_ICONS[ic]===1;}
 /* ""r,g,b"" triple of a team colour — for composing rgba() strings */
 function teamColorStr(t){
   var s=teamColor(t);
