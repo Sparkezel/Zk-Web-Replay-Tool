@@ -1523,6 +1523,20 @@ function draw(model,tm){profSeg("backdrop");
       }
     }
   }
+  /* dead selected units: white X marker at the death spot */
+  if(SEL&&SEL.died>0&&tm>=SEL.died&&lastFit){
+    var dsp=SEL.posAt(SEL.died);
+    if(dsp){
+      var dx=lastFit.ox+VIEW.px+dsp.x*lastFit.fw*VIEW.z;
+      var dy=lastFit.oy+VIEW.py+dsp.y*lastFit.fh*VIEW.z;
+      cx.strokeStyle="rgba(255,255,255,.85)";cx.lineWidth=2*DPR;
+      var ds=8*DPR;
+      cx.beginPath();
+      cx.moveTo(dx-ds,dy-ds);cx.lineTo(dx+ds,dy+ds);
+      cx.moveTo(dx+ds,dy-ds);cx.lineTo(dx-ds,dy+ds);
+      cx.stroke();
+    }
+  }
   profSeg("dom-stats");
   renderUnitStats(model,liveStats,tm);
   document.getElementById("frameInfo").textContent="frame "+Math.round(tm*30);
@@ -1818,7 +1832,7 @@ function zoomAt(sx,sy,factor){
       var d=Math.hypot(ux-p[0],uy-p[1]);
       if(d<bd){bd=d;best=u;}
     });
-    SEL=(best&&bd<=Math.max(16*DPR,best.r*VIEW.z+4*DPR))?best:null;
+    SEL=(best&&bd<=Math.max(16*DPR,14*VIEW.z))?best:null;
     if(!playing)drawFrame();
   });
   window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
@@ -1834,31 +1848,6 @@ cv.addEventListener("pointermove",function(e){
   if(!playing)drawFrame();
 });
 cv.addEventListener("pointerleave",function(){PTR=null;if(!playing)drawFrame();});
-
-/* ---- unit selection (tap picks, tap-empty clears, Escape clears) ---- */
-var SEL=null,selDown=null;
-cv.addEventListener("pointerdown",function(e){
-  selDown=[e.clientX,e.clientY,performance.now()];
-});
-cv.addEventListener("pointerup",function(e){
-  if(!selDown)return;
-  var dx=e.clientX-selDown[0],dy=e.clientY-selDown[1],dt=performance.now()-selDown[2];
-  selDown=null;
-  /* a tap: short, and the pointer never travelled into a pan */
-  if(Math.hypot(dx,dy)>6||dt>400)return;
-  var fit=lastFit;if(!fit||!MODEL)return;
-  var p=cssToDevice(e.clientX,e.clientY),best=null,bd=1e9;
-  MODEL.units.forEach(function(u){
-    if(u.died>0&&t>=u.died)return;
-    var up=u.posAt(t);if(!up)return;
-    var ux=fit.ox+VIEW.px+up.x*fit.fw*VIEW.z,uy=fit.oy+VIEW.py+up.y*fit.fh*VIEW.z;
-    var d=Math.hypot(ux-p[0],uy-p[1]);
-    if(d<bd){bd=d;best=u;}
-  });
-  SEL=(best&&bd<=Math.max(16*DPR,best.r*VIEW.z+4*DPR))?best:null;
-  if(!playing)drawFrame();
-});
-window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
 
 function teamLabelOf(model,team){
   var n=model.teamNames&&model.teamNames[team];
