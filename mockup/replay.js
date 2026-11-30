@@ -26,6 +26,12 @@
   const PROJ_CLASS_NAME = ["dropped", "beam", "artillery", "nuke", "missile", "interceptor"];
   const LINK_OPEN_SENTINEL = 0xffffffff;
   const STARTBOX_FADE_SEC = 30;
+  /* every field the demo's team-stat stream carries - the eco graph's
+     metric selector and the probe readout pick from these */
+  const ECO_FIELDS = ["metalProduced", "metalUsed", "metalExcess", "energyProduced",
+    "energyUsed", "metalReceived", "energyReceived", "metalSent", "energySent",
+    "damageDealt", "damageReceived", "unitsProduced", "unitsDied", "unitsReceived",
+    "unitsSent", "unitsCaptured", "unitsOutCaptured", "unitsKilled"];
   /* morph pairing: ZK's morph gadget spawns the target in the very frame
      the victim dies (measured 0-frame delta on real comms); 0.4 s admits
      probe quantization while a same-spot REBUILD (minutes later, or a
@@ -2325,6 +2331,16 @@
     for (const t of (artifact.eco ? artifact.eco.teams : [])) {
       ecoPts.push({ team: t.team, pts: t.stats.map((s) => [toPlay(s.frame), s.metalProduced]) });
     }
+    /* ALL tracked team-stat fields, per team, per metric - the graph's
+       metric selector and the probe readout pick from these; old
+       artifacts recorded only a subset (missing fields read 0) */
+    const ecoAll = (artifact.eco ? artifact.eco.teams : []).map((t) => {
+      const series = {};
+      for (const f of ECO_FIELDS) {
+        series[f] = t.stats.map((s) => [toPlay(s.frame), s[f] ?? 0]);
+      }
+      return { team: t.team, series };
+    });
 
     /* resolved votes leave a line in the feed history; pre-game lobby polls
        (endTm < 0, resolved before STARTPLAYING) leave no in-game line */
@@ -2359,7 +2375,7 @@
     return {
       fps: FPS,
       hasUnits: units.length > 0,
-      units, projectiles, links, ecoPts, feedData,
+      units, projectiles, links, ecoPts, ecoAll, feedData,
       /* wreck layer: engine-recorded feature lifetimes when present,
          else synthesized from unit deaths (est. 40% of build cost) */
       wrecks,
@@ -2572,6 +2588,49 @@
     return v;
   }
 
+  /** value of one team-stat metric at time tm (nearest row at or before tm;
+   *  the demo's team-stat cadence is fixed at 15 s) */
+  function ecoAt(teamSeries, field, tm) {
+    const pts = teamSeries && teamSeries.series && teamSeries.series[field];
+    if (!pts || !pts.length) return 0;
+    let lo = 0, hi = pts.length - 1;
+    if (tm <= pts[0][0]) return pts[0][1];
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pts[mid][0] <= tm) lo = mid; else hi = mid - 1; }
+    return pts[lo][1];
+  }
+
+  /** army table rows for one team at time tm: per unit def, how many are
+   *  alive AND finished ("built") and how many were lost by tm. Morph
+   *  victims, launched silo missiles and carrier drones stay excluded -
+   *  same accounting as the loss column of the stats grid. Sorted by
+   *  built desc, then lost desc. */
+  function armyAt(model, team, tm) {
+    const agg = new Map();
+    const add = (key, name, icon, field) => {
+      let a = agg.get(key);
+      if (!a) { a = { def: key, name, icon, built: 0, lost: 0 }; agg.set(key, a); }
+      a[field]++;
+    };
+    for (const u of model.units) {
+      if (u.t !== team) continue;
+      if (u.drone || u.morph || u.launched) continue;
+      const born = u.born ?? 0, died = u.died ?? -1;
+      const alive = born <= tm && (died < 0 || died > tm);
+      const lost = died > 0 && died <= tm;
+      if (!alive && !lost) continue;
+      const key = u.def || ("def" + u.defID);
+      if (alive) {
+        const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
+        /* built = alive AND finished; under-construction units are owned
+           but count in neither column (they have not been built yet) */
+        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
+      } else {
+        add(key, u.name || key, u.icon || "", "lost");
+      }
+    }
+    return [...agg.values()].sort((a, b) => b.built - a.built || b.lost - a.lost || a.name.localeCompare(b.name));
+  }
+
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
@@ -2584,6 +2643,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, dmgAt,
+    engAt, stockAt, dmgAt, ecoAt, armyAt, ECO_FIELDS,
   };
 })(typeof window !== "undefined" ? window : globalThis);
