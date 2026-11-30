@@ -1725,6 +1725,22 @@ function draw(model,tm){profSeg("backdrop");
         cx.fillStyle="rgb("+teamColorStr(SEL.team)+")";
         cx.fillText("owner: "+owner,bx+46*DPR,by+62*DPR);
       }
+      /* selected unit healthbar: the box's bottom edge, the same
+         green->orange->red hpColor the map rings use; the ABSOLUTE HP
+         (UDEF maxHp x the track's current 0..1 fraction) rides the cost
+         row right-aligned; a dead selection reads 0 */
+      var hpFrac=selDead?0:(sp&&sp.hp!==undefined?sp.hp:null);
+      if(hpFrac!==null){
+        var hbW=bw-16*DPR;
+        cx.fillStyle="#000";cx.fillRect(bx+8*DPR,by+bh-10*DPR,hbW,5*DPR);
+        cx.fillStyle=ZkrReplay.hpColor(hpFrac);
+        cx.fillRect(bx+8*DPR,by+bh-10*DPR,hbW*Math.max(0,Math.min(1,hpFrac)),5*DPR);
+        cx.font=(12*DPR)+"px system-ui,sans-serif";cx.textAlign="right";
+        cx.fillStyle="#9aa0a6";
+        cx.fillText(SEL.maxHp?("HP "+Math.round(SEL.maxHp*hpFrac)+"/"+SEL.maxHp):
+          ("HP "+Math.round(hpFrac*100)+"%"),bx+bw-8*DPR,by+26*DPR);
+        cx.textAlign="left";
+      }
     }
   }
   /* dead selected units: white X marker at the death spot — posAt refuses
