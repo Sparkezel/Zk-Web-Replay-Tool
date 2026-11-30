@@ -132,6 +132,12 @@
   .uarm img{width:31px;height:25px;object-fit:fill;display:block;border-radius:3px;background:#14181a}
   .uarm-n{display:inline-block;width:31px;height:25px;font-size:9px;color:var(--dim);
     background:#14181a;border-radius:3px;text-align:center;line-height:25px;overflow:hidden}
+  /* army summary class frames: copper = combat, silver = the utility
+     family (scouts/radar/jammers/transports), hazard stripes = constructors;
+     each pic sits on a 2px coloured padding of its wrapper tile */
+  .uarm.cb{padding:2px;background:#b87333}
+  .uarm.sv{padding:2px;background:#c3c3cb}
+  .uarm.hz{padding:2px;background:repeating-linear-gradient(45deg,#ffd21f 0 4px,#161616 4px 8px)}
   .uarm .cnt{position:absolute;right:1px;bottom:0;font-size:10.5px;font-weight:700;line-height:11px;
     text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 -1px 0 #000}
   .uarm .cnt .g{color:#54e35c}.uarm .cnt .r{color:#ff5b52}.uarm .cnt .sl{color:#cfd8dc}
@@ -1465,15 +1471,6 @@ function draw(model,tm){profSeg("backdrop");
       cx.fillStyle=mCol;
       cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();
     }
-    /* class ring: copper for combat units, silver for the utility family
-       (scouts/radar/jammers/transports); constructors already carry the
-       hazard plate, econ/comms/factories stay unringed */
-    var ringCol=(u.icon&&HAZARD_ICONS[u.icon])?null:(isSilverIcon(u.icon)?"#c3c3cb":(u.cls==="combat"?"#b87333":null));
-    if(ringCol){
-      cx.strokeStyle=ringCol;
-      cx.lineWidth=Math.max(0.8,r*0.16);
-      cx.beginPath();cx.arc(x,y,r,0,7);cx.stroke();
-    }
     cx.globalAlpha=1;
     /* stockpile count (#47): the silo's stock PER TYPE - each number in
        its warhead's attack colour (Eos red, Shockley cyan, Zeno purple,
@@ -2048,8 +2045,10 @@ function renderArmy(model,tm){
       }else{
         inner='<span class="uarm-n">'+esc(r.name)+'</span>';
       }
+      var rcls=HAZARD_ICONS[r.icon]?"hz":(isSilverIcon(r.icon)?"sv":
+        (ZkrReplay.unitValueClass(r.def,r.icon)==="combat"?"cb":""));
       var tip=esc(r.name)+" · "+r.built+" alive"+(r.lost>0?" · "+r.lost+" lost":"");
-      html+='<div class="uarm" title="'+tip.replace(/"/g,"&quot;")+'">'+inner+
+      html+='<div class="uarm'+(rcls?" "+rcls:"")+'" title="'+tip.replace(/"/g,"&quot;")+'">'+inner+
         '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span></span></div>';
     });
     html+="</span></div>";
