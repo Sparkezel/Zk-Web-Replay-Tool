@@ -1280,6 +1280,9 @@
         stock: stockByUnit.get(u.unitID) ?? null,
         born: toSec(u.firstFrame),
         died: deathByUnit.has(u.unitID) ? toSec(deathByUnit.get(u.unitID)) : -1,
+        /* the unit that destroyed this one (-1 = none): lets the stats
+           grid credit "value killed" per team */
+        killer: killerByUnit.get(u.unitID) ?? -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */
         morph: morphIntoByUnit.has(u.unitID),
         /* silo missile launch (see MISSILE_UNIT_DEFS): staging-corner
