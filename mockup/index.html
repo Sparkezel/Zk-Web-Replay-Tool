@@ -126,19 +126,33 @@
   .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
   .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
-  .uarm{position:relative;display:inline-block;margin:1px 3px 1px 0;cursor:help}
+  /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
+     BELOW it - the old inside-the-icon badge clipped and fought the art */
+  .uarm{display:inline-flex;flex-direction:column;align-items:center;margin:2px 6px 4px 0;cursor:help}
+  .uf{display:inline-block;padding:2px;border-radius:4px}
   /* the game draws its 96x96 unitpics stretched to ~1:0.79 (width x height,
      - gui_chili_selections_and_cursortip.lua GetMultiIconScale), so we do too */
-  .uarm img{width:31px;height:25px;object-fit:fill;display:block;border-radius:3px;background:#14181a}
-  .uarm-n{display:inline-block;width:31px;height:25px;font-size:9px;color:var(--dim);
-    background:#14181a;border-radius:3px;text-align:center;line-height:25px;overflow:hidden}
+  .uarm img{width:44px;height:35px;object-fit:fill;display:block;border-radius:3px;background:#14181a}
+  .uarm-n{display:inline-block;width:44px;height:35px;font-size:9px;color:var(--dim);
+    background:#14181a;border-radius:3px;text-align:center;line-height:35px;overflow:hidden}
   /* army summary class frames: copper = combat, silver = the utility
      family (scouts/radar/jammers/transports), hazard stripes = constructors;
      each pic sits on a 2px coloured padding of its wrapper tile */
-  .uarm.cb{padding:2px;background:#b87333}
-  .uarm.sv{padding:2px;background:#c3c3cb}
-  .uarm.hz{padding:2px;background:repeating-linear-gradient(45deg,#ffd21f 0 4px,#161616 4px 8px)}
-  .uarm .cnt{position:absolute;right:1px;bottom:0;font-size:10.5px;font-weight:700;line-height:11px;
+  .uf.cb{background:#b87333}
+  .uf.sv{background:#c3c3cb}
+  .uf.hz{background:repeating-linear-gradient(45deg,#ffd21f 0 4px,#161616 4px 8px)}
+  /* the wiki-style hover card for army tiles */
+  #wikiTip{position:fixed;z-index:60;display:none;pointer-events:none;background:#14181a;
+    border:1px solid #30373b;border-radius:6px;padding:8px 10px;max-width:240px;
+    box-shadow:0 4px 14px rgba(0,0,0,.5);font-size:11.5px;color:#cfd8dc}
+  #wikiTip .wt-nm{font-weight:700;font-size:13px;color:#fff}
+  #wikiTip .wt-key{color:#7c8a92;font-size:10px;margin-bottom:4px}
+  #wikiTip img.wt-pic{width:64px;height:50px;object-fit:fill;border-radius:3px;background:#14181a;display:block;margin:2px 0 6px}
+  #wikiTip .wt-row{display:flex;align-items:center;gap:5px;margin-top:3px}
+  #wikiTip img.wt-cost{width:12px;height:12px}
+  #wikiTip .wt-g{color:#54e35c;font-weight:700}
+  #wikiTip .wt-r{color:#ff5b52;font-weight:700}
+  .uarm .cnt{font-size:11px;font-weight:700;line-height:13px;margin-top:1px;
     text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 -1px 0 #000}
   .uarm .cnt .g{color:#54e35c}.uarm .cnt .r{color:#ff5b52}.uarm .cnt .sl{color:#cfd8dc}
   .legend{font-size:11.5px;color:var(--dim)}
@@ -269,6 +283,8 @@
         <h2>Army at probe</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
           <div id="armyRows"></div>
+          <!-- the army-tile hover card fills this from JS (wikiTipShow) -->
+          <div id="wikiTip"></div>
         </div>
       </div>
     </div>
@@ -1989,8 +2005,8 @@ function renderEcoReadout(model,tm,fld){
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
   /* same 0.5 s throttle as the stats grid: O(teams x units) per rebuild;
-     one row PER PLAYER (their team): unit PICs with the alive count badged
-     in the icon's bottom-right, hover for the unit name + lost count */
+     one row PER PLAYER (their team): unit PICs with the g/r count BELOW
+     the pic; hovering a tile opens the wiki-style card (wikiTipShow) */
   var sig=Math.floor(tm*2)+":"+model.units.length;
   if(el._armySig===sig)return;el._armySig=sig;
   var html="";
@@ -2021,13 +2037,61 @@ function renderArmy(model,tm){
       }
       var rcls=HAZARD_ICONS[r.icon]?"hz":(isSilverIcon(r.icon)?"sv":
         (ZkrReplay.unitValueClass(r.def,r.icon)==="combat"?"cb":""));
-      var tip=esc(r.name)+" · "+r.built+" alive"+(r.lost>0?" · "+r.lost+" lost":"");
-      html+='<div class="uarm'+(rcls?" "+rcls:"")+'" title="'+tip.replace(/"/g,"&quot;")+'">'+inner+
+      /* def-keyed cost/hp lookup for the hover card, cached per model:
+         every unit of a def shares the same UDEF numbers */
+      if(!model._defCH){model._defCH={};
+        model.units.forEach(function(vu){
+          if(vu.def&&model._defCH[vu.def]===undefined)
+            model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.hpMax?Math.round(vu.hpMax):0};
+        });}
+      var ch=model._defCH[r.def];
+      var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
+      html+='<div class="uarm" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
+        (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
+        ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
+        '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+'</span>'+
         '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span></span></div>';
     });
     html+="</span></div>";
   });
   el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
+  wikiTipHide();
+  el.querySelectorAll(".uarm").forEach(function(node){
+    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
+    node.addEventListener("mousemove",wikiTipMove);
+    node.addEventListener("mouseleave",wikiTipHide);
+  });
+}
+/* the army tile hover card - wiki-style: unit pic, human name, def key,
+   cost (the game's own cost icon), HP, class and the alive/lost counts */
+var wikiTipEl=null;
+function wikiTipHide(){var t=wikiTipEl||(wikiTipEl=document.getElementById("wikiTip"));if(t)t.style.display="none";}
+function wikiTipShow(node,ev){
+  var t=wikiTipEl||(wikiTipEl=document.getElementById("wikiTip"));
+  if(!t)return;
+  var im=node.querySelector("img");
+  var pic=im?im.getAttribute("src"):"";
+  var nm=node.getAttribute("data-nm")||node.getAttribute("data-def")||"unit";
+  var def=node.getAttribute("data-def")||"";
+  var cs=node.getAttribute("data-cs"),hp=node.getAttribute("data-hp");
+  var h='<div class="wt-nm">'+esc(nm)+'</div>';
+  if(def&&def!==nm)h+='<div class="wt-key">'+esc(def)+'</div>';
+  if(pic)h+='<img class="wt-pic" src="'+pic+'" alt="">';
+  if(cs!==null)h+='<div class="wt-row">'+(costImg&&costImg.complete?'<img class="wt-cost" src="costIcon.png" alt="">':'')+
+    '<span>'+cs+'</span><span style="color:#7c8a92">metal</span></div>';
+  if(hp!==null&&+hp>0)h+='<div class="wt-row"><span style="color:#7c8a92">HP</span><span>'+hp+'</span></div>';
+  h+='<div class="wt-row"><span style="color:#7c8a92">class</span><span>'+esc(node.getAttribute("data-cl")||"-")+'</span></div>';
+  h+='<div class="wt-row"><span class="wt-g">'+node.getAttribute("data-b")+' alive</span>'+
+     ' <span class="wt-r">'+node.getAttribute("data-l")+' lost</span></div>';
+  t.innerHTML=h;
+  t.style.display="block";
+  wikiTipMove(ev);
+}
+function wikiTipMove(ev){
+  var t=wikiTipEl;if(!t||t.style.display==="none")return;
+  var w=t.offsetWidth,hh=t.offsetHeight;
+  t.style.left=Math.max(6,Math.min(ev.clientX-w-14,window.innerWidth-w-8))+"px";
+  t.style.top=Math.max(6,Math.min(ev.clientY+16,window.innerHeight-hh-8))+"px";
 }
 /* the metric + team selectors: metrics are static, teams populate on
    every model install (roster knows the real labels) */

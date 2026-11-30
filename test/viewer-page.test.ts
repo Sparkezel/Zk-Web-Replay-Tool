@@ -136,10 +136,12 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
     width: 380, height: 120,        // canvas intrinsic size (markup-defined in the page)
     clientWidth: 800, clientHeight: 460,
     getContext: () => makeCx(state),
+    style: {} as Record<string, string>,
     onclick: null, oninput: null, onchange: null,
     classList: { add() {}, remove() {}, contains: () => false },
     children: [] as unknown[],
     querySelector: () => makeEl("q"),
+    querySelectorAll: () => [] as unknown[],
     appendChild(c: unknown) { (this.children as unknown[]).push(c); return c; },
     addEventListener() {},
   });
