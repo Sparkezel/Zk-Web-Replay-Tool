@@ -119,13 +119,16 @@
      primary colour, also what every graph uses to represent the enemy
      team; the demoted orange sits at slot 6. On the ally side the
      brighter blue sits at slot 4, and slot 13 is a mid violet so it
-     cannot read as slot 11's dark navy. No green anywhere (developer
-     constraint). TEAL16/WARM16 keep their legacy export names. */
+     cannot read as slot 11's dark navy. Within each list every pair of
+     colours keeps a perceptual (redmean) distance >= 12/100, so the
+     15v15 Comet Catcher stress test stays readable. No green anywhere
+     (developer constraint). TEAL16/WARM16 keep their legacy export
+     names. */
   const ALLY16 = [
     ["#474cf5", "#47a6f5", "#4779f5", "#7575ff", "#6f47f5", "#9c47f5", "#c847f5", "#f547f5",
      "#0e8baa", "#0e62aa", "#0e3aaa", "#47d2f5", "#b30ee8", "#5a0eaa", "#820eaa", "#aa0eaa"],
-    ["#d90000", "#df90ab", "#ffff29", "#e8bad1", "#e89299", "#ff931f", "#c98e6e", "#e4d88b",
-     "#ffaa33", "#edcfe8", "#c65353", "#a96c0a", "#b10b1c", "#7b6114", "#c54120", "#87031f"],
+    ["#d90000", "#df90ab", "#ffff29", "#e8bad1", "#f0ad7a", "#ff931f", "#c98e6e", "#e4d88b",
+     "#f9cc06", "#e192e8", "#c65353", "#a96c0a", "#b10b1c", "#7b6114", "#c54120", "#87031f"],
   ];
   function rampColor(ally, f) {
     const list = ALLY16[ally % 2];

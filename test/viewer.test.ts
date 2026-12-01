@@ -225,9 +225,29 @@ test("allyteam palettes: fixed 16-colour sides (azure-violet ally vs warm enemy,
   assert.equal(ZkrReplay.TEAL16![3], "#7575ff", "the brighter blue sits at slot 4");
   assert.equal(ZkrReplay.WARM16![0], "#d90000", "enemy side opens on true red");
   assert.equal(ZkrReplay.TEAL16![5], "#9c47f5");
+  assert.equal(ZkrReplay.WARM16![4], "#f0ad7a", "salmon slot is the separated peach");
+  assert.equal(ZkrReplay.WARM16![8], "#f9cc06", "amber slot is the separated gold");
+  assert.equal(ZkrReplay.WARM16![9], "#e192e8", "orchid slot separated from the pastel pink");
   assert.equal(ZkrReplay.WARM16![5], "#ff931f", "the demoted orange sits at slot 6");
   assert.equal(ZkrReplay.TEAL16![11], "#47d2f5", "the demoted azure sits at slot 12");
   assert.notEqual(ZkrReplay.TEAL16![12], ZkrReplay.TEAL16![10], "slot 13 distinct from slot 11");
+  /* every within-list pair keeps a perceptual floor: the 15v15 Comet
+     Catcher stress test shows ~15 slots per side at once, so a pair
+     closer than 12/100 redmean would be indistinguishable on the map */
+  const pdist = (a: string, b: string) => {
+    const A = hex(a), B = hex(b);
+    const rm = (A[0] + B[0]) / 2;
+    return (Math.sqrt(
+      (2 + rm / 256) * (A[0] - B[0]) ** 2 + 4 * (A[1] - B[1]) ** 2 +
+      (2 + (255 - rm) / 256) * (A[2] - B[2]) ** 2,
+    ) / 441.67) * 100;
+  };
+  for (const list of [ZkrReplay.TEAL16!, ZkrReplay.WARM16!]) {
+    for (let i = 0; i < 16; i++) for (let j = i + 1; j < 16; j++) {
+      const d = pdist(list[i]!, list[j]!);
+      assert.ok(d >= 12, `pair ${list[i]!} ${list[j]!} too close (${d.toFixed(1)} < 12)`);
+    }
+  }
   // teammates map onto distinct palette slots via teamMeta idx
   const a = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 0, n: 3 } })!;
   const b = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 1, n: 3 } })!;
