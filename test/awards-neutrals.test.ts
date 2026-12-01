@@ -176,6 +176,23 @@ test("model: awards compute from eco/dmg/awds/deaths with ZK's qualification bar
   assert.ok(!byKey.navy && !byKey.air && !byKey.shell && !byKey.nux && !byKey.kam && !byKey.comm, "class awards need their own damage");
 });
 
+test("armyAllAt: one pass matches per-team armyAt/armyBarAt exactly", async () => {
+  const m = ZkrReplay.artifactToModel(awardsFixture());
+  for (const tm of [5, 20, 61, 90]) {
+    const snap = ZkrReplay.armyAllAt(m, tm);
+    for (const team of [0, 1, 7]) {
+      assert.deepEqual(snap.rows.get(team) ?? [], ZkrReplay.armyAt(m, team, tm),
+        `rows parity at tm=${tm} team=${team}`);
+      assert.deepEqual(snap.bars.get(team) ?? { army: 0, econ: 0, defense: 0, other: 0, prod: 0 },
+        ZkrReplay.armyBarAt(m, team, tm), `bar parity at tm=${tm} team=${team}`);
+    }
+  }
+  // the 0.5 s bucket cache: same bucket returns the SAME object
+  const a = ZkrReplay.armyAllAt(m, 100.2);
+  assert.equal(ZkrReplay.armyAllAt(m, 100.4), a);
+  assert.notEqual(ZkrReplay.armyAllAt(m, 101.2), a);
+});
+
 test("model: awards with no gameover stay empty-armed but never crash", async () => {
   const fx = awardsFixture();
   fx.evnt.records = fx.evnt.records.filter((r: { kind: string }) => r.kind !== "gameover");

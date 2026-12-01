@@ -897,7 +897,7 @@ function profSeg(n){
   if(PROF.seg!==null){
     var a=PROF.agg[PROF.seg]||(PROF.agg[PROF.seg]={s:0,m:0,n:0});
     var d=t-PROF.t;
-    a.s+=d;
+    a.s+=d;a.n++;
     if(d>a.m)a.m=d;
   }
   PROF.seg=n;PROF.t=t;
@@ -907,11 +907,11 @@ function profDone(){
   if(PROF.seg!==null){
     var a=PROF.agg[PROF.seg]||(PROF.agg[PROF.seg]={s:0,m:0,n:0});
     var d=t-PROF.t;
-    a.s+=d;if(d>a.m)a.m=d;
+    a.s+=d;a.n++;if(d>a.m)a.m=d;
   }
   var ta=PROF.agg["frame total"]||(PROF.agg["frame total"]={s:0,m:0,n:0});
   var td=t-PROF.t0;
-  ta.s+=td;if(td>ta.m)ta.m=td;
+  ta.s+=td;ta.n++;if(td>ta.m)ta.m=td;
   PROF.seg=null;
 }
 function profUI(){
@@ -2194,14 +2194,17 @@ function renderArmy(model,tm){
      player i of team 2 - a huge army on one side can no longer push the
      other side's players out of line */
   var nRows=Math.max(cols[0].length,cols[1].length),ri;
+  /* ONE shared armyAllAt pass feeds every block's rows and bar (and the
+     comparison HUD below reads the same snapshot) */
+  var snap=ZkrReplay.armyAllAt(model,tm);
   var html='<div class="army-cols">'+
     '<div class="army-row"><div class="army-cell">'+armyHeadHtml(model,cols[0])+'</div>'+
     '<div class="army-cell">'+armyHeadHtml(model,cols[1])+'</div></div>';
   for(ri=0;ri<nRows;ri++){
     html+='<div class="army-row"><div class="army-cell">'+
-      (cols[0][ri]!==undefined?armyBlkHtml(model,cols[0][ri],tm):"")+'</div>'+
+      (cols[0][ri]!==undefined?armyBlkHtml(model,cols[0][ri],snap):"")+'</div>'+
       '<div class="army-cell">'+
-      (cols[1][ri]!==undefined?armyBlkHtml(model,cols[1][ri],tm):"")+'</div></div>';
+      (cols[1][ri]!==undefined?armyBlkHtml(model,cols[1][ri],snap):"")+'</div></div>';
   }
   html+='</div>';
   el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
@@ -2224,13 +2227,21 @@ function renderArmy(model,tm){
     el.addEventListener("mouseleave",function(){
       el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
     });
+    /* wiki-tip cards: DELEGATED once on the panel instead of three
+       listeners per tile per rebuild (30 players x dozens of tiles used
+       to rebind every 0.5 s); mouseover fires per DOM enter, so the
+       tip node is compared to avoid re-showing mid-tile */
+    var lastTip=null;
+    el.addEventListener("mouseover",function(ev){
+      var n=ev.target&&ev.target.closest?ev.target.closest(".uarm"):null;
+      if(n&&n!==lastTip){lastTip=n;wikiTipShow(n,ev);}
+      else if(!n&&lastTip){lastTip=null;wikiTipHide();}
+    });
+    el.addEventListener("mousemove",function(ev){
+      if(lastTip)wikiTipMove(ev);
+    });
   }
   wikiTipHide();
-  el.querySelectorAll(".uarm").forEach(function(node){
-    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
-    node.addEventListener("mousemove",wikiTipMove);
-    node.addEventListener("mouseleave",wikiTipHide);
-  });
 }
 /* battle-stat comparison HUD (map's left whitespace): per-stat side
    totals - sides split by allyteam parity exactly like the Army section,
@@ -2255,9 +2266,15 @@ function updateCmpHud(model,tm){
     return Math.max(0,(now-then)/15);
   }
   var COL0=ZkrReplay.TEAL16[0],COL1=ZkrReplay.WARM16[0];
+  /* the army bars come from the SAME armyAllAt snapshot the Army panel
+     uses: one pass per 0.5 s tick serves both, instead of 2 full unit
+     scans per team here (O(teams x units) made this HUD alone ~6 ms per
+     frame on the 30-player stress artifact) */
+  var snap=ZkrReplay.armyAllAt(model,tm);
+  var zeroBar={army:0,econ:0,defense:0,other:0,prod:0};
   var stats=[
-    ["Total value",function(t){var b=ZkrReplay.armyBarAt(model,t,tm);return b.army+b.econ+b.defense+b.other+b.prod;}],
-    ["Army value",function(t){return ZkrReplay.armyBarAt(model,t,tm).army;}],
+    ["Total value",function(t){var b=snap.bars.get(t)||zeroBar;return b.army+b.econ+b.defense+b.other+b.prod;}],
+    ["Army value",function(t){return (snap.bars.get(t)||zeroBar).army;}],
     ["Metal income",function(t){return rate(t,"metalProduced");}],
     ["Energy income",function(t){return rate(t,"energyProduced");}],
     ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
@@ -2300,11 +2317,12 @@ function armyHeadHtml(model,teams){
   return '<div class="army-head" style="color:'+teamColor(teams[0])+'">'+esc(names.join(" / "))+'</div>';
 }
 /* ONE player's block (bar + tiles); renderArmy pairs the sides'
-    i-th players into the same grid row */
-function armyBlkHtml(model,team,tm){
+    i-th players into the same grid row. rows/bar come from the shared
+    armyAllAt snapshot - one pass for the whole panel, not per player */
+function armyBlkHtml(model,team,snap){
   var html="";
   {
-    var rows=ZkrReplay.armyAt(model,team,tm);
+    var rows=(snap.rows.get(team))||[];
     if(!rows.length)return;
     /* tiles grouped in the BAR's segment order: other, econ, defense,
        army - the bar reads top-down onto the tiles below it */
@@ -2318,7 +2336,7 @@ function armyBlkHtml(model,team,tm){
        the % labels riding BELOW the bar at each segment's END; the
        exact pixel positions are nudged apart in armyLabelPass so a
        sliver segment's label can never hide under its neighbour's */
-    var bar=ZkrReplay.armyBarAt(model,team,tm);
+    var bar=snap.bars.get(team)||{army:0,econ:0,defense:0,other:0,prod:0};
     var bt=bar.army+bar.econ+bar.defense+bar.other+bar.prod;
     var barHtml="";
     if(bt>0){
@@ -2521,7 +2539,7 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);updateAwards(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);profSeg("army");renderArmy(MODEL,t);profSeg("hud");updateCmpHud(MODEL,t);updateAwards(MODEL,t);profDone();profUI();}
 
 /* end-of-game awards: ZK's own categories plus handyman / powerhouse /
    attrition ace / executioner, computed at model build (replay.js) and

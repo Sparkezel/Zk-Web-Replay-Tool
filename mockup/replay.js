@@ -2971,6 +2971,61 @@
     return [...agg.values()].sort((a, b) => b.built - a.built || b.lost - a.lost || a.name.localeCompare(b.name));
   }
 
+  /** ALL teams' army rows + value bars at tm in ONE pass over the units.
+   *  renderArmy and updateCmpHud used to call armyAt/armyBarAt once per
+   *  team - O(teams x units) per rebuild, and on the Comet Catcher stress
+   *  test (30 players, ~9.9k units) those two panels were 2/3 of every
+   *  drawn frame. This fills both structures for every team in a single
+   *  scan; a 0.5 s bucket cache on the model lets both panels share one
+   *  pass per throttle tick (they rebuild at exactly that cadence, so the
+   *  visible behaviour is unchanged). armyAt/armyBarAt stay exported for
+   *  exact single-team queries (tests, ad-hoc reads). */
+  function armyAllAt(model, tm) {
+    const key = Math.floor(tm * 2);
+    const cache = (model._armyCache ??= {});
+    if (cache.key === key && cache.snap) return cache.snap;
+    const rowsByTeam = new Map(), barsByTeam = new Map();
+    for (const u of model.units) {
+      if (u.drone || u.launched) continue;
+      const born = u.born ?? 0, died = u.died ?? -1;
+      const alive = born <= tm && (died < 0 || died > tm);
+      const lost = died > 0 && died <= tm && !u.morph;
+      if (!alive && !lost) continue;
+      const t = teamAt(u, tm);
+      let rows = rowsByTeam.get(t);
+      if (!rows) { rows = new Map(); rowsByTeam.set(t, rows); }
+      let bar = barsByTeam.get(t);
+      if (!bar) { bar = { army: 0, econ: 0, defense: 0, other: 0, prod: 0 }; barsByTeam.set(t, bar); }
+      const keyU = u.def || ("def" + u.defID);
+      let a = rows.get(keyU);
+      if (!a) { a = { def: keyU, name: u.name || keyU, icon: u.icon || "", built: 0, lost: 0, nb: 0, bp: 0 }; rows.set(keyU, a); }
+      if (alive) {
+        const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
+        const bd = tr && tr.bd !== undefined ? tr.bd : 1;
+        const v = Math.max(0, u.metalValue ?? 0);
+        if (bd < 1) {
+          a.nb++;
+          if (bd > a.bp) a.bp = bd;
+          bar.prod += v * bd;
+        } else {
+          a.built++;
+          bar[armyClassOf(u.def, u.icon)] += v;
+        }
+      } else {
+        a.lost++;
+      }
+    }
+    /* each team's rows leave in armyAt's order so armyBlkHtml's re-sort
+       keeps byte-identical output */
+    const outRows = new Map();
+    for (const [t, rows] of rowsByTeam) {
+      outRows.set(t, [...rows.values()].sort((a, b) => b.built - a.built || b.lost - a.lost || a.name.localeCompare(b.name)));
+    }
+    cache.key = key;
+    cache.snap = { rows: outRows, bars: barsByTeam };
+    return cache.snap;
+  }
+
   /** the army bar's segments at tm: VALUE of one player's finished army
    *  split by the game's own class (army/econ/defense/other) plus the grey
    *  in-production part (invested metal of unfinished frames). Lost units
@@ -3033,6 +3088,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, armyClassOf, unitValueClass, ECO_FIELDS,
+    engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, armyAllAt, armyClassOf, unitValueClass, ECO_FIELDS,
   };
 })(typeof window !== "undefined" ? window : globalThis);
