@@ -121,9 +121,9 @@
      (developer constraint). TEAL16/WARM16 keep their legacy export
      names. */
   const ALLY16 = [
-    ["#6666ff", "#47a6f5", "#4779f5", "#474cf5", "#6f47f5", "#9c47f5", "#c847f5", "#f547f5",
+    ["#7575ff", "#47a6f5", "#4779f5", "#474cf5", "#6f47f5", "#9c47f5", "#c847f5", "#f547f5",
      "#0e8baa", "#0e62aa", "#0e3aaa", "#47d2f5", "#310eaa", "#5a0eaa", "#820eaa", "#aa0eaa"],
-    ["#ff0000", "#df90ab", "#ffff29", "#e8bad1", "#e89299", "#ff931f", "#c98e6e", "#e4d88b",
+    ["#d90000", "#df90ab", "#ffff29", "#e8bad1", "#e89299", "#ff931f", "#c98e6e", "#e4d88b",
      "#ffaa33", "#edcfe8", "#c65353", "#a96c0a", "#b10b1c", "#7b6114", "#c54120", "#87031f"],
   ];
   function rampColor(ally, f) {

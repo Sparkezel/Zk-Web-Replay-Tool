@@ -221,8 +221,8 @@ test("allyteam palettes: fixed 16-colour sides (azure-violet ally vs warm enemy,
     const lights = list.map(light);
     assert.ok(Math.min(...lights) >= 20, "never near-black");
   }
-  assert.equal(ZkrReplay.TEAL16![0], "#6666ff", "ally side opens on bright blue");
-  assert.equal(ZkrReplay.WARM16![0], "#ff0000", "enemy side opens on true red");
+  assert.equal(ZkrReplay.TEAL16![0], "#7575ff", "ally side opens on bright blue");
+  assert.equal(ZkrReplay.WARM16![0], "#d90000", "enemy side opens on true red");
   assert.equal(ZkrReplay.TEAL16![5], "#9c47f5");
   assert.equal(ZkrReplay.WARM16![5], "#ff931f", "the demoted orange sits at slot 6");
   assert.equal(ZkrReplay.TEAL16![11], "#47d2f5", "the demoted azure sits at slot 12");
