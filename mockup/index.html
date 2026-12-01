@@ -159,7 +159,13 @@
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
      BELOW it - the old inside-the-icon badge clipped and fought the art */
   .uarm{display:inline-flex;flex-direction:column;align-items:center;margin:2px 6px 4px 0;cursor:help}
-  .uf{display:inline-block;padding:2px;border-radius:4px}
+  .uf{display:inline-block;padding:2px;border-radius:4px;position:relative}
+  /* construction progress: conic pies filling clockwise (yellow, the
+     build-bar colour); the small one rides the g/r counter, the big one
+     covers a first-of-its-type tile's icon */
+  .bc-big{position:absolute;inset:1px;border-radius:4px;pointer-events:none}
+  .uarm .cnt .bc-pie{display:inline-block;width:9px;height:9px;border-radius:50%;
+    margin-left:4px;border:1px solid #444;vertical-align:-1px}
   /* the game draws its 96x96 unitpics stretched to ~1:0.79 (width x height,
      - gui_chili_selections_and_cursortip.lua GetMultiIconScale), so we do too */
   .uarm img{width:44px;height:35px;object-fit:fill;display:block;border-radius:3px;background:#14181a}
@@ -187,10 +193,11 @@
   /* the per-player value bar: sits on its own line above the tiles
      (flex-basis 100%); each segment carries its % and a glowing stopper;
      hovering a segment dims every tile outside its value class */
-  .army-cols{display:flex;align-items:flex-start}
-  .army-col{flex:1 1 0;min-width:0}
+  .army-cols{display:flex;flex-direction:column}
+  .army-row{display:grid;grid-template-columns:1fr 1fr}
+  .army-cell{min-width:0}
   /* the divider between the two sides: the middle gap becomes a rule */
-  .army-col+.army-col{border-left:1px solid var(--line);padding-left:16px}
+  .army-row .army-cell+.army-cell{border-left:1px solid var(--line);padding-left:16px}
   .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
   .army-blk{padding:2px 0 6px}
   .army-bar-wrap{position:relative;margin-bottom:13px}
@@ -2105,10 +2112,20 @@ function renderArmy(model,tm){
   var teams=(model.teams||[]).slice().sort(function(a,b){return a-b;});
   var cols=[[],[]];
   teams.forEach(function(t){cols[allyOfTeam(model,t)%2].push(t);});
-  var html='<div class="army-cols"><div class="army-col">'+armyHeadHtml(model,cols[0])+
-    armySideHtml(model,cols[0],tm)+
-    '</div><div class="army-col">'+armyHeadHtml(model,cols[1])+
-    armySideHtml(model,cols[1],tm)+'</div></div>';
+  /* row-aligned sides: player i of team 1 sits in the SAME grid row as
+     player i of team 2 - a huge army on one side can no longer push the
+     other side's players out of line */
+  var nRows=Math.max(cols[0].length,cols[1].length),ri;
+  var html='<div class="army-cols">'+
+    '<div class="army-row"><div class="army-cell">'+armyHeadHtml(model,cols[0])+'</div>'+
+    '<div class="army-cell">'+armyHeadHtml(model,cols[1])+'</div></div>';
+  for(ri=0;ri<nRows;ri++){
+    html+='<div class="army-row"><div class="army-cell">'+
+      (cols[0][ri]!==undefined?armyBlkHtml(model,cols[0][ri],tm):"")+'</div>'+
+      '<div class="army-cell">'+
+      (cols[1][ri]!==undefined?armyBlkHtml(model,cols[1][ri],tm):"")+'</div></div>';
+  }
+  html+='</div>';
   el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
   armyLabelPass(el);
   if(!el._barBound){el._barBound=true;
@@ -2200,10 +2217,11 @@ function armyHeadHtml(model,teams){
   var names=allies.map(function(a){return (model.allyNames&&model.allyNames[a])||("Team "+(a+1));});
   return '<div class="army-head" style="color:'+teamColor(teams[0])+'">'+esc(names.join(" / "))+'</div>';
 }
-/* one column's worth of player blocks */
-function armySideHtml(model,teams,tm){
+/* ONE player's block (bar + tiles); renderArmy pairs the sides'
+    i-th players into the same grid row */
+function armyBlkHtml(model,team,tm){
   var html="";
-  teams.forEach(function(team){
+  {
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
     /* tiles grouped in the BAR's segment order: other, econ, defense,
@@ -2264,14 +2282,23 @@ function armySideHtml(model,teams,tm){
       var ch=model._defCH[r.def];
       var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
       var vc=ZkrReplay.armyClassOf(r.def,r.icon);
+      /* under-construction frames: a small clockwise pie next to the
+         alive/dead counter; the FIRST frame of a type with none built
+         yet wears a big circle on its own icon instead */
+      var bigBc="",smallBc="";
+      if(r.nb>0){
+        var deg=Math.round((r.bp||0)*360);
+        if(r.built>0)smallBc='<i class="bc-pie" title="'+r.nb+' building" style="background:conic-gradient(#ffd21f '+deg+'deg,#26303a 0deg)"></i>';
+        else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(#ffd21f '+deg+'deg,rgba(38,48,58,.30) 0deg)"></i>';
+      }
       html+='<div class="uarm" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
-        '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+'</span>'+
-        '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span></span></div>';
+        '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+bigBc+'</span>'+
+        '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span>'+smallBc+'</span></div>';
     });
     html+="</span></div></div>";
-  });
+  }
   return html;
 }
 /* after each rebuild: place the % labels under their segment END in

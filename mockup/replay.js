@@ -2656,7 +2656,7 @@
     const agg = new Map();
     const add = (key, name, icon, field) => {
       let a = agg.get(key);
-      if (!a) { a = { def: key, name, icon, built: 0, lost: 0 }; agg.set(key, a); }
+      if (!a) { a = { def: key, name, icon, built: 0, lost: 0, nb: 0, bp: 0 }; agg.set(key, a); }
       a[field]++;
     };
     for (const u of model.units) {
@@ -2675,8 +2675,20 @@
       if (alive) {
         const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
         /* built = alive AND finished; under-construction units are owned
-           but count in neither column (they have not been built yet) */
-        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
+           but count in neither column (they have not been built yet) -
+           they ride the row as a clockwise progress circle instead:
+           nb = how many frames are up, bp = the most-advanced one's
+           build fraction (the "first to finish" reading); a type with
+           ONLY frames up still gets its row (the first-of-its-kind tile
+           carries the big circle) */
+        if (!tr || tr.bd === undefined) add(key, u.name || key, u.icon || "", "built");
+        else if (tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
+        else {
+          let a = agg.get(key);
+          if (!a) { a = { def: key, name: u.name || key, icon: u.icon || "", built: 0, lost: 0, nb: 0, bp: 0 }; agg.set(key, a); }
+          a.nb++;
+          if (tr.bd > a.bp) a.bp = tr.bd;
+        }
       } else {
         add(key, u.name || key, u.icon || "", "lost");
       }
