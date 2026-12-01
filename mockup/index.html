@@ -65,6 +65,8 @@
   #cmpHud .cmp-row{background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 8px}
   #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
   #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
+  /* per-side values ride the label line in their own side colour */
+  #cmpHud .cmp-top .cmp-side{font-weight:700;margin-left:9px}
   #cmpHud .cmp-line{display:flex;align-items:center;gap:6px}
   #cmpHud .cmp-pct{font-size:10px;font-weight:700;width:34px;flex:none;text-align:center}
   #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
@@ -217,14 +219,13 @@
   .army-row .army-cell+.army-cell{border-left:1px solid var(--line);padding-left:16px}
   .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
   .army-blk{padding:2px 0 6px}
-  .army-bar-wrap{position:relative;margin-bottom:13px;overflow:hidden}
-  .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
+  .army-bar-wrap{position:relative;margin-bottom:13px;padding-top:12px;overflow:hidden}
+  .army-bar{display:flex;width:100%;height:14px;border-radius:2px;overflow:hidden;background:#1b2126}
   .army-seg{position:relative;min-width:2px}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
-  /* the segment's TOTAL metal value, bright white on the segment's own
-     colour, centred mid-segment (k-formatted above 1000); clipped by
-     narrow sliver segments like the bar itself */
-  .army-seg-val{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  /* the segment's TOTAL metal value rides ABOVE the bar (it clipped
+     top and bottom inside the old 7px bar); k-formatted above 1000 */
+  .army-seg-val{position:absolute;left:50%;top:0;transform:translateX(-50%);
     font-size:9px;font-weight:700;color:#fff;line-height:1;pointer-events:none;
     text-shadow:0 0 2px #000,0 0 3px #000}
   .army-seg-lbl{position:absolute;top:8px;transform:translateX(-50%);font-size:9px;font-weight:700;color:var(--dim);white-space:nowrap;pointer-events:none}
@@ -2246,7 +2247,11 @@ function updateCmpHud(model,tm){
     var tot=v0+v1;
     var p0=tot>0?Math.round(v0/tot*100):0;
     html+='<div class="cmp-row">'+
-      '<div class="cmp-top"><span>'+st[0]+'</span><span class="cmp-tot">'+fmtK(tot)+'</span></div>'+
+      '<div class="cmp-top"><span>'+st[0]+'</span><span>'+
+        '<span class="cmp-tot">'+fmtK(tot)+'</span>'+
+        '<span class="cmp-side" style="color:'+COL0+'">'+fmtK(v0)+'</span>'+
+        '<span class="cmp-side" style="color:'+COL1+'">'+fmtK(v1)+'</span>'+
+      '</span></div>'+
       '<div class="cmp-line">'+
         '<span class="cmp-pct" style="color:'+COL0+'">'+p0+'%</span>'+
         '<div class="cmp-bar">'+
