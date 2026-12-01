@@ -173,6 +173,12 @@
   .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
   .army-seg{position:relative;min-width:2px}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
+  /* the segment's TOTAL metal value, bright white on the segment's own
+     colour, centred mid-segment (k-formatted above 1000); clipped by
+     narrow sliver segments like the bar itself */
+  .army-seg-val{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:9px;font-weight:700;color:#fff;line-height:1;pointer-events:none;
+    text-shadow:0 0 2px #000,0 0 3px #000}
   .army-seg-lbl{position:absolute;top:8px;transform:translateX(-50%);font-size:9px;font-weight:700;color:var(--dim);white-space:nowrap;pointer-events:none}
   .uarm{transition:opacity .15s}
   .uarm-dim{opacity:.35}
@@ -301,9 +307,9 @@
         </div>
       </div>
 
-      <!-- ====== army at probe (per-player unit-pic grid) ====== -->
+      <!-- ====== army (per-player unit-pic grid) ====== -->
       <div class="panel">
-        <h2>Army at probe</h2>
+        <h2>Army</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
           <div id="armyRows"></div>
           <!-- the army-tile hover card fills this from JS (wikiTipShow) -->
@@ -2096,6 +2102,13 @@ function armySideHtml(model,teams,tm){
   teams.forEach(function(team){
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
+    /* tiles grouped in the BAR's segment order: other, econ, defense,
+       army - the bar reads top-down onto the tiles below it */
+    var VC_ORDER={other:0,econ:1,defense:2,army:3};
+    rows.sort(function(a,b){
+      return (VC_ORDER[ZkrReplay.armyClassOf(a.def,a.icon)]-VC_ORDER[ZkrReplay.armyClassOf(b.def,b.icon)])||
+        b.built-a.built||b.lost-a.lost;
+    });
     /* the value bar: that player's CURRENT army value, segments in
        display order (other, econ, defense, army, in-construction) with
        the % labels riding BELOW the bar at each segment's END; the
@@ -2109,7 +2122,9 @@ function armySideHtml(model,teams,tm){
       ARMY_SEG.forEach(function(p){
         var v=bar[p[0]];if(v<=0)return;
         segs+='<div class="army-seg" data-vc="'+p[0]+'" style="flex-grow:'+v+
-          ';background:'+p[1]+';color:'+p[1]+'"><i class="army-seg-cap"></i></div>';
+          ';background:'+p[1]+';color:'+p[1]+'">'+
+          '<span class="army-seg-val">'+(v>=1000?(Math.round(v/100)/10)+"k":Math.round(v))+'</span>'+
+          '<i class="army-seg-cap"></i></div>';
         cum+=v;
         lbls+='<span class="army-seg-lbl" data-end="'+(cum/bt)+'">'+
           Math.round(v/bt*100)+'%</span>';
