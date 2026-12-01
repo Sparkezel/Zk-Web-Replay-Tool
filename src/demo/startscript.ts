@@ -100,7 +100,7 @@ export interface ParsedRosterPlayer {
 
 export function roster(script: ParsedStartscript): {
   players: ParsedRosterPlayer[];
-  allyteams: Array<{ numallies?: number; startboxes?: string }>;
+  allyteams: Array<{ numallies?: number; startboxes?: string; name?: string }>;
   teams: Array<{ num: number; allyteam?: number; teamleader?: number }>;
   mapName?: string;
   gameType?: string;
@@ -131,6 +131,9 @@ export function roster(script: ParsedStartscript): {
     .flatMap(([, list]) => list.map((s) => ({
       numallies: s["numallies"] !== undefined ? Number(s["numallies"]) : undefined,
       startboxes: asOpt(s, "startboxes"),
+      /* hosts name allyteams ("East"/"West", map-flavoured names) - the
+       * army section's side-column headers */
+      name: asOpt(s, "name"),
     })));
   const teams = Object.entries(script.sections)
     .filter(([k]) => /^team\d+$/.test(k.toLowerCase()))

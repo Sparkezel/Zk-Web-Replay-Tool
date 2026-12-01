@@ -151,7 +151,7 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
     return els.get(id)!;
   };
   const g = globalThis as Record<string, unknown>;
-  g.document = { getElementById: byId, querySelector: () => makeEl("q"), createElement: (tag: string) => makeEl("dyn-" + tag), addEventListener() {} };
+  g.document = { getElementById: byId, querySelector: () => makeEl("q"), querySelectorAll: () => [] as unknown[], createElement: (tag: string) => makeEl("dyn-" + tag), addEventListener() {} };
   g.window = globalThis;
   g.addEventListener = () => {};
   g.Image = class {

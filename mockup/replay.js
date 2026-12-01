@@ -107,26 +107,32 @@
     return baseCost + add;
   }
 
-  /* Allyteam palettes as multi-stop hsl walks. Even allyteams: bright
-     green -> dark green -> cyan -> dark blue. Odd allyteams: bright red ->
-     dark red -> orange -> dark brown -> light brown. Lightness zigzags so
-     teammates stay visually separable (16 hard steps 3° apart were not); the
-     family split keeps friend/foe readable at a glance. */
-  const ALLY_STOPS = [
-    [[130, 88, 62], [146, 76, 38], [163, 80, 56], [184, 76, 38], [206, 82, 52]],
-    [[4, 88, 55], [12, 82, 38], [24, 88, 48], [36, 70, 32], [46, 66, 46], [28, 32, 62]],
+  /* Final 16-colour allyteam palettes, picked side by side from the
+     game's own colorblind TeamColorConfig families (color-palette-final
+     .html), sides following the game's own convention: the ALLY side
+     (even allyteams, left column) walks azure -> violet in a light then
+     a dark wave and opens on bright blue (slot 12's dark navy,
+     brightened and promoted to slot 1; the demoted azure sits at slot
+     12), the ENEMY side (odd allyteams, right column) walks warm
+     reds/oranges with pastel rose/pink/orchid accents (pink lives here
+     only, never on the ally side) and opens on TRUE RED - the side's
+     primary colour, also what every graph uses to represent the enemy
+     team; the demoted orange sits at slot 6. On the ally side the
+     brighter blue sits at slot 4, and slot 13 is a mid violet so it
+     cannot read as slot 11's dark navy. Within each list every pair of
+     colours keeps a perceptual (redmean) distance >= 12/100, so the
+     15v15 Comet Catcher stress test stays readable. No green anywhere
+     (developer constraint). TEAL16/WARM16 keep their legacy export
+     names. */
+  const ALLY16 = [
+    ["#474cf5", "#47a6f5", "#4779f5", "#7575ff", "#6f47f5", "#9c47f5", "#c847f5", "#f547f5",
+     "#0e8baa", "#0e62aa", "#0e3aaa", "#47d2f5", "#b30ee8", "#5a0eaa", "#820eaa", "#aa0eaa"],
+    ["#d90000", "#df90ab", "#ffff29", "#e8bad1", "#f0ad7a", "#ff931f", "#c98e6e", "#e4d88b",
+     "#f9cc06", "#e192e8", "#c65353", "#a96c0a", "#b10b1c", "#7b6114", "#c54120", "#87031f"],
   ];
   function rampColor(ally, f) {
-    const stops = ALLY_STOPS[ally % 2];
-    const pos = f * (stops.length - 1);
-    const k = Math.min(Math.floor(pos), stops.length - 2);
-    const t = pos - k;
-    const c = [0, 1, 2].map((j) => Math.round(stops[k][j] + (stops[k + 1][j] - stops[k][j]) * t));
-    return "hsl(" + c[0] + "," + c[1] + "%," + c[2] + "%)";
-  }
-  const ALLY16 = ALLY_STOPS.map((_, ally) => []);
-  for (let ally = 0; ally < ALLY_STOPS.length; ally++) {
-    for (let i = 0; i < 16; i++) ALLY16[ally].push(rampColor(ally, i / 15));
+    const list = ALLY16[ally % 2];
+    return list[Math.min(15, Math.max(0, Math.round(f * 15)))];
   }
   const TEAL16 = ALLY16[0], WARM16 = ALLY16[1];
   function teamColor(t, teamMeta) {
@@ -1135,6 +1141,15 @@
       list.forEach((tn, idx) => {
         teamMeta[tn] = { ally: Number(ally), idx, n: list.length };
       });
+    }
+    /* allyteam display names from the startscript ("East"/"West", the
+       host's own names); the array is [allyTeam0], [allyTeam1]... so the
+       index IS the allyteam number; artifacts without names read the
+       page's "Team N" fallback */
+    const allyNames = {};
+    for (let ai = 0; ai < ((artifact.roster && artifact.roster.allyteams) || []).length; ai++) {
+      const nm = artifact.roster.allyteams[ai] && artifact.roster.allyteams[ai].name;
+      if (typeof nm === "string" && nm !== "") allyNames[ai] = nm;
     }
 
     /* per-player roster rows for the Teams table: name, elo, level, clan
@@ -2420,7 +2435,7 @@
       wrecks,
       winner, winnerLabel,
       startPolys,
-      teamNames, teamMeta, players, chatData,
+      teamNames, teamMeta, allyNames, players, chatData,
       votes, metalSpots,
       /* superweapon detonations (Eos/Shockley/Quake/Inferno + Zenith
          meteors) and ground napalm patches — page paints both on the map */
@@ -2647,7 +2662,7 @@
     const agg = new Map();
     const add = (key, name, icon, field) => {
       let a = agg.get(key);
-      if (!a) { a = { def: key, name, icon, built: 0, lost: 0 }; agg.set(key, a); }
+      if (!a) { a = { def: key, name, icon, built: 0, lost: 0, nb: 0, bp: 0 }; agg.set(key, a); }
       a[field]++;
     };
     for (const u of model.units) {
@@ -2666,8 +2681,20 @@
       if (alive) {
         const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
         /* built = alive AND finished; under-construction units are owned
-           but count in neither column (they have not been built yet) */
-        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
+           but count in neither column (they have not been built yet) -
+           they ride the row as a clockwise progress circle instead:
+           nb = how many frames are up, bp = the most-advanced one's
+           build fraction (the "first to finish" reading); a type with
+           ONLY frames up still gets its row (the first-of-its-kind tile
+           carries the big circle) */
+        if (!tr || tr.bd === undefined) add(key, u.name || key, u.icon || "", "built");
+        else if (tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
+        else {
+          let a = agg.get(key);
+          if (!a) { a = { def: key, name: u.name || key, icon: u.icon || "", built: 0, lost: 0, nb: 0, bp: 0 }; agg.set(key, a); }
+          a.nb++;
+          if (tr.bd > a.bp) a.bp = tr.bd;
+        }
       } else {
         add(key, u.name || key, u.icon || "", "lost");
       }

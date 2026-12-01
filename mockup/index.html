@@ -22,7 +22,7 @@
   .nav-right{margin-left:auto;display:flex;gap:14px;align-items:center}
   .nav-right input{background:#0f1314;border:1px solid var(--line);color:var(--txt);padding:3px 8px;font-size:12px;width:110px;border-radius:3px}
 
-  .wrap{max-width:1180px;margin:0 auto;padding:18px}
+  .wrap{max-width:none;margin:0 auto;padding:18px} /* full screen width - the old 1180px cap left half the screen dead; the canvas backing store follows its CSS box (fitCanvas) */
   .crumbs{color:var(--dim);font-size:12.5px;margin-bottom:12px}
 
   /* ---- battle header ---- */
@@ -35,6 +35,13 @@
   @media(max-width:980px){.grid{grid-template-columns:1fr}}
 
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:16px}
+  /* collapsible panels: clicking a header collapses the panel to its
+     title bar (everything after the h2 hides); the chevron points down
+     when open, right when collapsed */
+  .panel h2{cursor:pointer;user-select:none}
+  .panel h2::after{content:"▾";float:right;color:var(--dim);font-size:21px;line-height:1;transform:translateY(-2px)}
+  .panel.collapsed h2::after{content:"▸"}
+  .panel.collapsed > *:not(h2){display:none}
   .panel h2{margin:0;padding:9px 14px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line)}
   .panel .bd{padding:12px 14px}
   table.meta{border-collapse:collapse;width:100%;font-size:13px}
@@ -46,10 +53,35 @@
 
   /* ---- replay stage ---- */
   .stage{position:relative;background:#101416}
-  canvas#replay{display:block;width:100%;height:460px;touch-action:none;-webkit-user-select:none;user-select:none}
+  canvas#replay{display:block;width:100%;height:690px;touch-action:none;-webkit-user-select:none;user-select:none}
   .stage .overlay-tl{position:absolute;top:10px;left:12px;font-size:12px;color:#c4ccd1;text-shadow:0 1px 2px #000;background:rgba(0,0,0,.35);padding:4px 10px;border-radius:4px}
+  /* the gear menu: all display toggles, stacked vertically, top right of
+     the map window; opens/closes on the button */
+  /* the comparison HUD: one row per stat, total on the label line,
+     the two sides' share percentages flanking the bar; green = allyteam
+     0's side, red = the other (same colours as the startbox fill) */
+  #cmpHud{position:absolute;left:12px;top:44px;z-index:5;width:230px;
+    display:flex;flex-direction:column;gap:8px;pointer-events:none}
+  #cmpHud .cmp-row{background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 8px}
+  #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
+  #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
+  /* per-side values ride the label line in their own side colour */
+  #cmpHud .cmp-top .cmp-side{font-weight:700;margin-left:9px}
+  #cmpHud .cmp-line{display:flex;align-items:center;gap:6px}
+  #cmpHud .cmp-pct{font-size:10px;font-weight:700;width:34px;flex:none;text-align:center}
+  #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
+  .cfg-btn{position:absolute;top:10px;right:12px;z-index:6;width:32px;height:30px;border-radius:4px;
+    border:1px solid var(--line);background:rgba(20,24,26,.8);color:#c4ccd1;font-size:15px;cursor:pointer;line-height:1}
+  .cfg-btn:hover{background:#1d2225;color:#fff}
+  .cfg-menu{position:absolute;top:46px;right:12px;z-index:6;display:none;flex-direction:column;gap:8px;
+    background:rgba(20,24,26,.95);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:170px}
+  .cfg-menu.open{display:flex}
+  .cfg-menu .chip{display:flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer}
+  .cfg-menu .cfg-slide input[type=range]{width:90px;accent-color:var(--accent)}
   .victory{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,12,10,.55);flex-direction:column;gap:6px}
-  .victory.show{display:flex}
+  /* the winner blurb stays hidden on purpose: watching a replay should
+     not spoil the result before the end plays out */
+  .victory.show{display:none}
   .victory .big{font-size:26px;font-weight:800;letter-spacing:1px;color:var(--gold);text-shadow:0 2px 6px #000}
   .victory .sub{color:#cfd6da}
 
@@ -130,6 +162,14 @@
   .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch}
   .eco canvas{width:100%;height:440px;background:#14181a;border:1px solid var(--line);border-radius:4px}
   .eco .eco-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  /* the metric popup: settings-menu style - one click switches the
+     category */
+  .eco-pop-wrap{position:relative}
+  .eco-pop{display:none;position:absolute;top:36px;left:0;z-index:9;min-width:150px;
+    background:rgba(20,24,26,.97);border:1px solid var(--line);border-radius:6px;padding:6px}
+  .eco-pop.open{display:block}
+  .eco-item{display:block;padding:6px 10px;border-radius:4px;font-size:12px;color:#c4ccd1;cursor:pointer}
+  .eco-item:hover{background:#1d2225;color:#fff}
   /* per-player army rows: unit pics with the alive count badged INSIDE
      the icon's bottom-right, white on a 1px black border */
   .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
@@ -138,7 +178,13 @@
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
      BELOW it - the old inside-the-icon badge clipped and fought the art */
   .uarm{display:inline-flex;flex-direction:column;align-items:center;margin:2px 6px 4px 0;cursor:help}
-  .uf{display:inline-block;padding:2px;border-radius:4px}
+  .uf{display:inline-block;padding:2px;border-radius:4px;position:relative}
+  /* construction progress: conic pies filling clockwise (yellow, the
+     build-bar colour); the small one rides the g/r counter, the big one
+     covers a first-of-its-type tile's icon */
+  .bc-big{position:absolute;inset:1px;border-radius:4px;pointer-events:none}
+  .uarm .cnt .bc-pie{display:inline-block;width:9px;height:9px;border-radius:50%;
+    margin-left:4px;border:1px solid #444;vertical-align:-1px}
   /* the game draws its 96x96 unitpics stretched to ~1:0.79 (width x height,
      - gui_chili_selections_and_cursortip.lua GetMultiIconScale), so we do too */
   .uarm img{width:44px;height:35px;object-fit:fill;display:block;border-radius:3px;background:#14181a}
@@ -166,10 +212,23 @@
   /* the per-player value bar: sits on its own line above the tiles
      (flex-basis 100%); each segment carries its % and a glowing stopper;
      hovering a segment dims every tile outside its value class */
-  .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126;margin-bottom:2px}
+  .army-cols{display:flex;flex-direction:column}
+  .army-row{display:grid;grid-template-columns:1fr 1fr}
+  .army-cell{min-width:0}
+  /* the divider between the two sides: the middle gap becomes a rule */
+  .army-row .army-cell+.army-cell{border-left:1px solid var(--line);padding-left:16px}
+  .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
+  .army-blk{padding:2px 0 6px}
+  .army-bar-wrap{position:relative;margin-bottom:13px;padding-top:12px;overflow:hidden}
+  .army-bar{display:flex;width:100%;height:14px;border-radius:2px;overflow:hidden;background:#1b2126}
   .army-seg{position:relative;min-width:2px}
-  .army-seg .army-seg-pct{position:absolute;right:4px;top:-1px;font-size:9px;font-weight:700;line-height:1;color:#0d1114;pointer-events:none}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
+  /* the segment's TOTAL metal value rides ABOVE the bar (it clipped
+     top and bottom inside the old 7px bar); k-formatted above 1000 */
+  .army-seg-val{position:absolute;left:50%;top:0;transform:translateX(-50%);
+    font-size:9px;font-weight:700;color:#fff;line-height:1;pointer-events:none;
+    text-shadow:0 0 2px #000,0 0 3px #000}
+  .army-seg-lbl{position:absolute;top:8px;transform:translateX(-50%);font-size:9px;font-weight:700;color:var(--dim);white-space:nowrap;pointer-events:none}
   .uarm{transition:opacity .15s}
   .uarm-dim{opacity:.35}
   .uarm .cnt .g{color:#54e35c}.uarm .cnt .r{color:#ff5b52}.uarm .cnt .sl{color:#cfd8dc}
@@ -202,7 +261,6 @@
 
   <div class="head">
     <h1 id="battleTitle">[A] Teams All Welcome #1</h1>
-    <span class="badge win">Winner: Team 1</span>
     <span class="badge">Casual</span>
     <span class="badge">8 players</span>
   </div>
@@ -223,6 +281,25 @@
           <!-- one overlay only: map name follows the loaded artifact; the
              OLD static "Otago 1.4" duplicate painted stacked on top of this -->
           <div class="overlay-tl"><span id="ovMap">Otago 1.4</span> · <span id="frameInfo">frame 0</span></div>
+          <!-- all display toggles live in the gear menu (top right of the
+               map window) so the seek bar stays clean and the map gets the
+               width back; the inputs keep their ids - the draw loop reads
+               .checked straight from them wherever they live -->
+          <!-- battle-stat comparison HUD: side totals vs side totals in
+               the map's left whitespace; hidden when the game has no
+               second side (nothing to compare) -->
+          <div id="cmpHud"></div>
+          <button id="cfgBtn" class="cfg-btn" title="display settings">&#9881;&#65038;</button>
+          <div id="cfgMenu" class="cfg-menu">
+            <label class="chip"><input type="checkbox" id="wrecks" checked> wrecks</label>
+            <label class="chip"><input type="checkbox" id="wreckZones"> wrk zones</label>
+            <label class="chip"><input type="checkbox" id="shields" checked> shields</label>
+            <label class="chip"><input type="checkbox" id="cloaks" checked> cloaks</label>
+            <label class="chip"><input type="checkbox" id="hpv1"> healthv1 (rings)</label>
+            <label class="chip"><input type="checkbox" id="hpv2" checked> healthv2 (colour)</label>
+            <label class="chip"><input type="checkbox" id="targets" checked> conflict arrows</label>
+            <label class="chip cfg-slide"><input type="range" id="iconScale" min="50" max="220" step="10" value="100"> icon size</label>
+          </div>
         </div>
         <div class="controls">
           <select id="replayPick" class="pick" title="choose a replay"></select>
@@ -230,13 +307,6 @@
           <span class="clock" id="clock">00:00 / 25:16</span>
           <input id="timeline" type="range" min="0" max="1516" step="1" value="0">
           <span class="speed" id="speeds"></span>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="wrecks" checked> wrecks</label>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="wreckZones"> wrk zones</label>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="shields" checked> shields</label>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="cloaks" checked> cloaks</label>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="hpv1"> healthv1</label>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="hpv2" checked> healthv2</label>
-          <label class="chip" style="white-space:nowrap"><input type="checkbox" id="targets" checked> conflict arrows</label>
           <span class="chip" id="chip">10 min/s preview</span>
           <button class="btn ghost" id="fsBtn" title="toggle fullscreen">⛶ fullscreen</button>
         </div>
@@ -289,7 +359,11 @@
         <h2>Economy over time</h2>
         <div class="bd eco">
           <div class="eco-head">
-            <select id="ecoMetric" style="font-size:12px"></select>
+            <span class="eco-pop-wrap">
+              <button class="btn ghost" id="ecoMetricBtn" style="font-size:12px;padding:4px 12px">Metal produced ▾</button>
+              <div id="ecoMetricMenu" class="eco-pop"></div>
+            </span>
+            <label class="chip" style="white-space:nowrap"><input type="checkbox" id="ecoMerged"> merged</label>
             <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
           </div>
           <canvas id="eco" width="760" height="56" style="cursor:crosshair"></canvas>
@@ -297,9 +371,9 @@
         </div>
       </div>
 
-      <!-- ====== army at probe (per-player unit-pic grid) ====== -->
+      <!-- ====== army (per-player unit-pic grid) ====== -->
       <div class="panel">
-        <h2>Army at probe</h2>
+        <h2>Army</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
           <div id="armyRows"></div>
           <!-- the army-tile hover card fills this from JS (wikiTipShow) -->
@@ -319,7 +393,6 @@
             <tbody id="teamRows"></tbody>
           </table>
           <div class="bd" style="padding:10px 12px">
-            <div style="margin:0 0 6px;color:var(--dim);font-size:12px">Chance of victory — Team 1: 55.5% · Team 2: 44.5%</div>
             <div style="color:var(--dim);font-size:12px">Commanders: “In &amp; Ut”, “Bounce”, “Heavy Beam Engineer”, “Simple Missile Engi” (from modoptions)</div>
           </div>
         </div>
@@ -332,10 +405,9 @@
 
       <div class="panel">
         <h2>Spectators</h2>
-        <ul class="spec-list">
-          <li>Skel</li><li>Pan1sOfLuck</li><li>Sarathos</li>
-          <li>vrod2000regensburg</li><li>LOB_imperialfist</li><li>KetchupStreamer</li>
-        </ul>
+        <!-- real spectators from the roster (spectator=1); the panel
+             hides itself when the game had none -->
+        <ul class="spec-list" id="specList"></ul>
       </div>
 
       <div class="panel">
@@ -360,8 +432,9 @@
 <script src="replay.js"></script>
 <script>
 /* ================= page model ================= */
-/* palettes live in replay.js now: 16 blue-green hues for even allyteams,
-   16 red-orange for odd; each team gets the ramp slot of its position among
+/* palettes live in replay.js now: 16 azure->violet hues for even
+   allyteams (ally side, opening on bright blue), 16 warm red/orange for
+   odd (enemy side); each team gets the palette slot of its position among
    the teams of its own allyteam, so sides never share colours */
 var T_COLORS = [ZkrReplay.TEAL16[0], ZkrReplay.WARM16[0], ZkrReplay.TEAL16[3], ZkrReplay.WARM16[3]];
 /* the game's unit-cost icon (the H-beam with the lightning on top,
@@ -373,6 +446,8 @@ var MODEL = null;
    clear): lives in the top scope because draw() reads it too — the
    pointer handlers below assign it */
 var SEL = null;
+/* global unit-icon size multiplier (gear menu slider, 0.5x .. 2.2x) */
+var ICON_SCALE = 1;
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function fmt(s){s=Math.max(0,s||0);var m=(s/60)|0;var ss=(s|0)%60;return (m<10?"0":"")+m+":"+(ss<10?"0":"")+ss}
 function teamColor(t){return ZkrReplay.teamColor(t,MODEL&&MODEL.teamMeta)}
@@ -385,9 +460,11 @@ var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbui
    static), jammers and transports: Djinn (amphtransport), Sparrow
    (scoutplane), Owl (radarplane) and their kin; combat units below get
    copper, constructors get the hazard plate, econ/comms/factories none */
-/* the army value bar's segments: army red, econ green, defense blue,
-   other yellow, in-production grey (armyBarAt in replay.js) */
-var ARMY_SEG=[["army","#ff5050"],["econ","#4ecb4e"],["defense","#4d8dff"],["other","#e0c33c"],["prod","#8a9096"]];
+/* the army value bar's segments LEFT -> RIGHT: other (yellow), econ
+   (green), defense (blue), army (red), in-construction (grey) - support
+   value first, combat value last, the growing part at the very end
+   (armyBarAt in replay.js) */
+var ARMY_SEG=[["other","#e0c33c"],["econ","#4ecb4e"],["defense","#4d8dff"],["army","#ff5050"],["prod","#8a9096"]];
 var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
   amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1,scoutplane:1};
 /* NO blanket *scout* rule: every scout-icon unit is an armed raider (Dart,
@@ -548,6 +625,13 @@ function antiAllyColor(model,ally,fallbackTeam){
 function allyOfTeam(model,t){
   var mt=model&&model.teamMeta&&model.teamMeta[t];
   return mt?mt.ally:t;
+}
+/* one representative colour per ALLYTEAM (merged eco graph, legend chips):
+   its side's palette slot - even allyteams walk the azure->violet ally
+   list, odd the warm red/orange enemy list, so an FFA's 3rd/4th side
+   gets its own hue instead of sharing side 1's colour */
+function allyColor(a){
+  return (a%2===0?ZkrReplay.TEAL16:ZkrReplay.WARM16)[Math.floor(a/2)%16];
 }
 
 /* ---- SVG FX overlays (mockup/fx/) ---------------------------------------
@@ -733,7 +817,7 @@ function buildArtifactModel(artifact){
   var wrecks=m.wrecks||[];
   return {units:units,projectiles:projectiles,feedData:m.feedData,
     ecoPts:m.ecoPts,blobs:blobs,winner:m.winner,winnerLabel:m.winnerLabel,
-    teamNames:m.teamNames,teamMeta:m.teamMeta,players:m.players||[],startPolys:m.startPolys,teams:teams,
+    teamNames:m.teamNames,teamMeta:m.teamMeta,allyNames:m.allyNames||{},players:m.players||[],startPolys:m.startPolys,teams:teams,
     chatData:m.chatData||[],
     /* autohost polls (resign/kick/exit) — parsed from relayed chat */
     votes:m.votes||[],
@@ -901,7 +985,7 @@ function draw(model,tm){profSeg("backdrop");
     if(sbAlpha>0){
       cx.lineWidth=1.5;
       for(var ai=0;ai<sbs.length;ai++){
-        var fillCol=ai===0?"52,199,73":"235,70,54";
+        var fillCol=ai===0?"71,76,245":"217,0,0";
         cx.fillStyle="rgba("+fillCol+","+(0.20*sbAlpha).toFixed(3)+")";
         cx.strokeStyle="rgba("+fillCol+","+(0.85*sbAlpha).toFixed(3)+")";
         var polys=sbs[ai]||[];
@@ -1417,6 +1501,7 @@ function draw(model,tm){profSeg("backdrop");
       multipliers are not flattened back out at the cap */
     var band=(u.commLevel?12*Math.min(2,1+0.2*u.commLevel):12)*icMult*DPR;
     r=Math.max(4.5*DPR,Math.min(band,r*VIEW.z))/VIEW.z;
+    r*=ICON_SCALE; /* the gear menu's icon-size slider (0.5x .. 2.2x) */
     var pos=u.posAt(tm);
     if(!pos)return;
     /* NaN positions are always a data bug (and would smear NaN into the
@@ -1785,11 +1870,10 @@ function draw(model,tm){profSeg("backdrop");
   document.getElementById("frameInfo").textContent="frame "+Math.round(tm*30);
   document.getElementById("clock").textContent=fmt(tm)+" / "+fmt(model.END);
   document.getElementById("timeline").value=Math.min(tm,model.END);
-  var vic=document.getElementById("victory");
-  if(tm>=model.END){vic.classList.add("show");
-    document.querySelector("#victory .big").textContent=model.winnerLabel?(model.winnerLabel+" wins"):"Game over";
-    document.querySelector("#victory .sub").textContent="game time "+fmt(model.END);}
-  else vic.classList.remove("show");
+  /* spoiler policy: the winner overlay never shows - the game's result
+     stays discoverable only by watching (or the Teams table spoiler
+     columns, which the user already has) */
+  document.getElementById("victory").classList.remove("show");
 }
 
 /* how many rows of an ascending-sorted-by-tm list are in play at tm */
@@ -1911,9 +1995,14 @@ var ECO_METRICS = [
   ["damageDealt", "Damage dealt"], ["damageReceived", "Damage received"],
   ["unitsProduced", "Units produced"], ["unitsDied", "Units died"], ["unitsKilled", "Units killed"],
 ];
-var ECO_TEAM = -1; /* isolated player (-1 = all lines at full strength):
+var ECO_MERGED = false; /* one summed line per ALLYTEAM instead of one per player */
+var ECO_METRIC = "metalProduced"; /* the popup list sets this directly */
+var ECO_SEL = {}; /* MULTI-selected players (empty = all lines at full strength):
    a legend-nick click isolates, clicking again (or a fresh model) resets */
-function ecoMetricName(){var s=document.getElementById("ecoMetric");return s?s.value:"metalProduced";}
+function ecoMetricName(){return ECO_METRIC||"metalProduced";}
+/* selection helpers: empty set = everything highlighted */
+function ecoSelAny(){return Object.keys(ECO_SEL).length>0;}
+function ecoSelOn(team){return team!==undefined&&ECO_SEL[team]===1;}
 var ec=document.getElementById("eco"),ex=ec.getContext("2d");
 /* the bitmap tracks the CSS box (the intrinsic 760 px fixed bitmap would
    stretch-blur on wide panels and never matched a resized window) */
@@ -1938,7 +2027,38 @@ function drawEco(model,tm){
   var fld=ecoMetricName();
   var series=[];
   if(model.ecoAll&&model.ecoAll.length){
-    model.ecoAll.forEach(function(t){series.push({team:t.team,col:teamColor(t.team),pts:(t.series&&t.series[fld])||[]});});
+    /* only teams that ACTUALLY PLAYED draw a line: the ECO section
+       records empty team slots too (battle4 carries a team 8 with no
+       players - a phantom dark-green line that exists in no game) */
+    var live={};(model.teams||[]).forEach(function(t){live[t]=1;});
+    var eco=model.ecoAll.filter(function(t){return live[t.team]===1;});
+    if(ECO_MERGED){
+      /* merged mode: one line per ALLYTEAM, the member teams' values
+         summed at every sample (union of their timestamps) - the
+         player-isolation highlight does not apply */
+      var byAlly={};
+      eco.forEach(function(t){
+        var a=allyOfTeam(model,t.team);(byAlly[a]=byAlly[a]||[]).push(t);
+      });
+      Object.keys(byAlly).map(Number).sort(function(a,b){return a-b;}).forEach(function(a){
+        var times=[];
+        byAlly[a].forEach(function(t){
+          var pts=(t.series&&t.series[fld])||[];
+          pts.forEach(function(p){times.push(p[0]);});
+        });
+        times.sort(function(x,y){return x-y;});
+        var pts=[],seen=-1;
+        for(var ti=0;ti<times.length;ti++){
+          var tt=times[ti];if(tt===seen)continue;seen=tt;
+          var v=0;
+          byAlly[a].forEach(function(t){v+=Math.max(0,ZkrReplay.ecoAt(t,fld,tt));});
+          pts.push([tt,v]);
+        }
+        series.push({ally:a,col:allyColor(a),pts:pts});
+      });
+    }else{
+      eco.forEach(function(t){series.push({team:t.team,col:teamColor(t.team),pts:(t.series&&t.series[fld])||[]});});
+    }
   }else{
     var flat=model.ecoPts;
     series.push({col:T_COLORS[0],pts:flat.map(function(p){return [p[0],p[1]]})});
@@ -1965,7 +2085,7 @@ function drawEco(model,tm){
   series.forEach(function(s){
     /* isolation: the highlighted player's line reads full strength, the
        others dim to context (never hidden - the shape stays visible) */
-    var hl=ECO_TEAM<0||s.team===undefined||ECO_TEAM===s.team;
+    var hl=!ecoSelAny()||s.team===undefined||ecoSelOn(s.team);
     ex.globalAlpha=hl?1:.16;
     ex.strokeStyle=s.col;ex.lineWidth=hl?1.8:1.2;ex.beginPath();
     s.pts.forEach(function(p){
@@ -1982,7 +2102,7 @@ function drawEco(model,tm){
   ex.moveTo(probeX,0);ex.lineTo(probeX,ec.height);ex.stroke();
   series.forEach(function(s){
     if(!s.pts.length)return;
-    var hl=ECO_TEAM<0||s.team===undefined||ECO_TEAM===s.team;
+    var hl=!ecoSelAny()||s.team===undefined||ecoSelOn(s.team);
     ex.globalAlpha=hl?1:.16;
     var v=ZkrReplay.ecoAt({series:(function(){var o={};o[fld]=s.pts;return o})()},fld,tm);
     var py=ec.height-4-(ec.height-10)*(v/mx);
@@ -1995,7 +2115,8 @@ function drawEco(model,tm){
 function renderEcoReadout(model,tm,fld){
   var el=document.getElementById("ecoProbe");if(!el)return;
   if(!model.ecoAll||!model.ecoAll.length){el.textContent="";return;}
-  var t=(model.ecoAll.filter(function(x){return x.team===ECO_TEAM})[0])||model.ecoAll[0];
+  var sel=Object.keys(ECO_SEL);
+  var t=(sel.length&&model.ecoAll.filter(function(x){return ECO_SEL[x.team]===1;})[0])||model.ecoAll[0];
   var parts=[];
   [["metalProduced","metal"],["metalUsed","used"],["metalExcess","excess"],
    ["damageDealt","dmg"],["unitsProduced","prod"],["unitsDied","died"],["unitsKilled","killed"]]
@@ -2032,7 +2153,7 @@ function renderEcoReadout(model,tm,fld){
         var dy=Math.abs((e.clientY-rect.top)*(ec.height/rect.height)-py);
         if(dy<bd){bd=dy;best=ts.team;}
       });
-      if(best!==null){ECO_TEAM=best;renderEcoLegend(MODEL);}
+      if(best!==null){if(ECO_SEL[best])delete ECO_SEL[best];else ECO_SEL[best]=1;renderEcoLegend(MODEL);}
     }
     drawFrame();
   }
@@ -2043,37 +2164,166 @@ function renderEcoReadout(model,tm,fld){
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
   /* same 0.5 s throttle as the stats grid: O(teams x units) per rebuild;
-     one row PER PLAYER (their team): unit PICs with the g/r count BELOW
-     the pic; hovering a tile opens the wiki-style card (wikiTipShow) */
+     one block PER PLAYER (their team): the value bar, then unit PICs with
+     the g/r count BELOW the pic; hovering a tile opens the wiki card */
   var sig=Math.floor(tm*2)+":"+model.units.length;
   if(el._armySig===sig)return;el._armySig=sig;
+  /* players sorted by team number, then split into SIDE COLUMNS by
+     allyteam: allyteam 0 (green) fills the LEFT column, allyteam 1 (red)
+     the RIGHT - the section sits under the wide map, so both halves have
+     room; further allyteams (FFA) keep alternating sides */
+  var teams=(model.teams||[]).slice().sort(function(a,b){return a-b;});
+  var cols=[[],[]];
+  teams.forEach(function(t){cols[allyOfTeam(model,t)%2].push(t);});
+  /* row-aligned sides: player i of team 1 sits in the SAME grid row as
+     player i of team 2 - a huge army on one side can no longer push the
+     other side's players out of line */
+  var nRows=Math.max(cols[0].length,cols[1].length),ri;
+  var html='<div class="army-cols">'+
+    '<div class="army-row"><div class="army-cell">'+armyHeadHtml(model,cols[0])+'</div>'+
+    '<div class="army-cell">'+armyHeadHtml(model,cols[1])+'</div></div>';
+  for(ri=0;ri<nRows;ri++){
+    html+='<div class="army-row"><div class="army-cell">'+
+      (cols[0][ri]!==undefined?armyBlkHtml(model,cols[0][ri],tm):"")+'</div>'+
+      '<div class="army-cell">'+
+      (cols[1][ri]!==undefined?armyBlkHtml(model,cols[1][ri],tm):"")+'</div></div>';
+  }
+  html+='</div>';
+  el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
+  armyLabelPass(el);
+  if(!el._barBound){el._barBound=true;
+    /* hovering a bar segment dims ONLY that player's tiles outside the
+       segment's value class; hovering anything else clears every dim */
+    el.addEventListener("mouseover",function(e){
+      var seg=e.target&&e.target.closest?e.target.closest(".army-seg"):null;
+      var blk=seg?(seg.closest?seg.closest(".army-blk"):null):null;
+      var vc=seg?seg.getAttribute("data-vc"):null;
+      if(blk){
+        blk.querySelectorAll(".uarm").forEach(function(t){
+          t.classList[vc&&t.getAttribute("data-vc")!==vc?"add":"remove"]("uarm-dim");
+        });
+      }else{
+        el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
+      }
+    });
+    el.addEventListener("mouseleave",function(){
+      el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
+    });
+  }
+  wikiTipHide();
+  el.querySelectorAll(".uarm").forEach(function(node){
+    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
+    node.addEventListener("mousemove",wikiTipMove);
+    node.addEventListener("mouseleave",wikiTipHide);
+  });
+}
+/* battle-stat comparison HUD (map's left whitespace): per-stat side
+   totals - sides split by allyteam parity exactly like the Army section,
+   so every team of a multi-side FFA folds into the two comparison
+   columns. Total value on the row's label line; the sides' SHARE
+   percentages flank the bar (25k vs 75k killed = 25%/75%). Income is
+   the ECO produced-series' rate over the last 15 s. */
+function fmtK(v){v=Math.round(v);return v>=1000?(Math.round(v/100)/10)+"k":String(v);}
+function updateCmpHud(model,tm){
+  var el=document.getElementById("cmpHud");if(!el)return;
+  var sig=Math.floor(tm*2)+":"+model.units.length;
+  if(el._sig===sig)return;el._sig=sig;
+  var sides=[[],[]];
+  (model.teams||[]).forEach(function(t){sides[allyOfTeam(model,t)%2].push(t);});
+  if(!sides[0].length||!sides[1].length){el.innerHTML="";return;}
+  var ecoByTeam={};
+  (model.ecoAll||[]).forEach(function(x){ecoByTeam[x.team]=x.series||{};});
+  function rate(t,field){
+    var s=ecoByTeam[t];if(!s||!s[field]||!s[field].length)return 0;
+    var now=ZkrReplay.ecoAt({series:s},field,tm);
+    var then=ZkrReplay.ecoAt({series:s},field,Math.max(0,tm-15));
+    return Math.max(0,(now-then)/15);
+  }
+  var COL0=ZkrReplay.TEAL16[0],COL1=ZkrReplay.WARM16[0];
+  var stats=[
+    ["Total value",function(t){var b=ZkrReplay.armyBarAt(model,t,tm);return b.army+b.econ+b.defense+b.other+b.prod;}],
+    ["Army value",function(t){return ZkrReplay.armyBarAt(model,t,tm).army;}],
+    ["Metal income",function(t){return rate(t,"metalProduced");}],
+    ["Energy income",function(t){return rate(t,"energyProduced");}],
+    ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
+  ];
   var html="";
-  (model.teams||[]).forEach(function(team){
+  stats.forEach(function(st){
+    var v0=0,v1=0;
+    sides[0].forEach(function(t){v0+=st[1](t);});
+    sides[1].forEach(function(t){v1+=st[1](t);});
+    var tot=v0+v1;
+    var p0=tot>0?Math.round(v0/tot*100):0;
+    html+='<div class="cmp-row">'+
+      '<div class="cmp-top"><span>'+st[0]+'</span><span>'+
+        '<span class="cmp-tot">'+fmtK(tot)+'</span>'+
+        '<span class="cmp-side" style="color:'+COL0+'">'+fmtK(v0)+'</span>'+
+        '<span class="cmp-side" style="color:'+COL1+'">'+fmtK(v1)+'</span>'+
+      '</span></div>'+
+      '<div class="cmp-line">'+
+        '<span class="cmp-pct" style="color:'+COL0+'">'+p0+'%</span>'+
+        '<div class="cmp-bar">'+
+          '<div style="width:'+p0+'%;background:'+COL0+'"></div>'+
+          '<div style="flex:1;background:'+COL1+'"></div>'+
+        '</div>'+
+        '<span class="cmp-pct" style="color:'+COL1+'">'+(tot>0?100-p0:0)+'%</span>'+
+      '</div></div>';
+  });
+  el.innerHTML=html;
+}
+
+/* the side column's header: the allyteam's own name when the host
+   wrote one into the startscript ("East"/"West", map-flavoured names),
+   else "Team N"; tinted with the side's first team colour; an empty
+   column (no teams) draws no header */
+function armyHeadHtml(model,teams){
+  if(!teams.length)return "";
+  var seen={},allies=[];
+  teams.forEach(function(t){var a=allyOfTeam(model,t);if(seen[a]===undefined){seen[a]=1;allies.push(a);}});
+  allies.sort(function(a,b){return a-b;});
+  var names=allies.map(function(a){return (model.allyNames&&model.allyNames[a])||("Team "+(a+1));});
+  return '<div class="army-head" style="color:'+teamColor(teams[0])+'">'+esc(names.join(" / "))+'</div>';
+}
+/* ONE player's block (bar + tiles); renderArmy pairs the sides'
+    i-th players into the same grid row */
+function armyBlkHtml(model,team,tm){
+  var html="";
+  {
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
-    /* the value bar: that player's CURRENT army value split into the
-       game-class segments (armyClassOf) + grey in-production metal */
+    /* tiles grouped in the BAR's segment order: other, econ, defense,
+       army - the bar reads top-down onto the tiles below it */
+    var VC_ORDER={other:0,econ:1,defense:2,army:3};
+    rows.sort(function(a,b){
+      return (VC_ORDER[ZkrReplay.armyClassOf(a.def,a.icon)]-VC_ORDER[ZkrReplay.armyClassOf(b.def,b.icon)])||
+        b.built-a.built||b.lost-a.lost;
+    });
+    /* the value bar: that player's CURRENT army value, segments in
+       display order (other, econ, defense, army, in-construction) with
+       the % labels riding BELOW the bar at each segment's END; the
+       exact pixel positions are nudged apart in armyLabelPass so a
+       sliver segment's label can never hide under its neighbour's */
     var bar=ZkrReplay.armyBarAt(model,team,tm);
     var bt=bar.army+bar.econ+bar.defense+bar.other+bar.prod;
     var barHtml="";
     if(bt>0){
-      var segs="";
+      var segs="",lbls="",cum=0;
       ARMY_SEG.forEach(function(p){
         var v=bar[p[0]];if(v<=0)return;
         segs+='<div class="army-seg" data-vc="'+p[0]+'" style="flex-grow:'+v+
           ';background:'+p[1]+';color:'+p[1]+'">'+
-          '<span class="army-seg-pct">'+Math.round(v/bt*100)+'%</span>'+
+          '<span class="army-seg-val">'+(v>=1000?(Math.round(v/100)/10)+"k":Math.round(v))+'</span>'+
           '<i class="army-seg-cap"></i></div>';
+        cum+=v;
+        lbls+='<span class="army-seg-lbl" data-end="'+(cum/bt)+'">'+
+          Math.round(v/bt*100)+'%</span>';
       });
-      if(segs)barHtml='<div class="army-bar" style="flex-basis:100%">'+segs+'</div>';
+      if(segs)barHtml='<div class="army-bar-wrap"><div class="army-bar">'+segs+
+        '</div><span class="army-lbls">'+lbls+'</span></div>';
     }
-    html+='<div class="army-p">'+barHtml+'<span class="p-nick" style="color:'+teamColor(team)+'">'+
-      esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
+    html+='<div class="army-blk">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
+      teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
     rows.forEach(function(r){
-      /* the 9:11 build pic the selection box shows; a def the game ships
-         no pic for (and the radar icon exists for) degrades on load
-         error instead of rendering a broken image - data-fb swaps in the
-         radar icon once, then gives up */
       var pic=ZkrReplay.unitPicFor(r.def);
       var psrc=pic&&pic.src?pic.src:"";
       var fsrc="";
@@ -2091,8 +2341,6 @@ function renderArmy(model,tm){
       }
       var rcls=HAZARD_ICONS[r.icon]?"hz":(isSilverIcon(r.icon)?"sv":
         (ZkrReplay.unitValueClass(r.def,r.icon)==="combat"?"cb":""));
-      /* def-keyed cost/hp lookup for the hover card, cached per model:
-         every unit of a def shares the same UDEF numbers */
       if(!model._defCH){model._defCH={};
         model.units.forEach(function(vu){
           if(vu.def&&model._defCH[vu.def]===undefined)
@@ -2101,34 +2349,54 @@ function renderArmy(model,tm){
       var ch=model._defCH[r.def];
       var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
       var vc=ZkrReplay.armyClassOf(r.def,r.icon);
+      /* under-construction frames: a small clockwise pie next to the
+         alive/dead counter; the FIRST frame of a type with none built
+         yet wears a big circle on its own icon instead */
+      var bigBc="",smallBc="";
+      if(r.nb>0){
+        var deg=Math.round((r.bp||0)*360);
+        /* translucent-white fill instead of solid yellow: the pie reads
+           as a completion sweep without shouting */
+        if(r.built>0)smallBc='<i class="bc-pie" title="'+r.nb+' building" style="background:conic-gradient(rgba(255,255,255,.75) '+deg+'deg,rgba(38,48,58,.45) 0deg)"></i>';
+        else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(rgba(255,255,255,.55) '+deg+'deg,rgba(38,48,58,.18) 0deg)"></i>';
+      }
       html+='<div class="uarm" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
-        '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+'</span>'+
-        '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span></span></div>';
+        '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+bigBc+'</span>'+
+        '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span>'+smallBc+'</span></div>';
     });
-    html+="</span></div>";
-  });
-  el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
-  if(!el._barBound){el._barBound=true;
-    /* hovering a bar segment dims every tile outside its value class;
-       leaving the bar (or hovering anything else) restores full opacity */
-    el.addEventListener("mouseover",function(e){
-      var seg=e.target&&e.target.closest?e.target.closest(".army-seg"):null;
-      var vc=seg?seg.getAttribute("data-vc"):null;
-      el.querySelectorAll(".uarm").forEach(function(t){
-        t.classList[vc&&t.getAttribute("data-vc")!==vc?"add":"remove"]("uarm-dim");
-      });
-    });
-    el.addEventListener("mouseleave",function(){
-      el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
-    });
+    html+="</span></div></div>";
   }
-  wikiTipHide();
-  el.querySelectorAll(".uarm").forEach(function(node){
-    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
-    node.addEventListener("mousemove",wikiTipMove);
-    node.addEventListener("mouseleave",wikiTipHide);
+  return html;
+}
+/* after each rebuild: place the % labels under their segment END in
+   device px, then nudge overlapping labels apart (a 1% sliver would
+   otherwise hide under its neighbour) - pure CSS % would centre them
+   with no way to enforce a gap */
+function armyLabelPass(el){
+  el.querySelectorAll(".army-bar-wrap").forEach(function(w){
+    if(!w.clientWidth)return;
+    var cw=w.clientWidth,GAP=24,half=12,i;
+    var lbls=w.querySelectorAll(".army-seg-lbl");
+    var cs=[];
+    lbls.forEach(function(l){
+      var endFrac=parseFloat(l.getAttribute("data-end"))||0;
+      /* desired centre: at the segment's end, inside the bar's edges */
+      cs.push(Math.max(Math.min(endFrac*cw,cw-half),half));
+    });
+    /* forward pass: enforce the min gap left -> right - the old single
+       pass could chain nudges BEYOND the right edge and spill the wrap
+       into the panel's overflow-x scrollbar */
+    for(i=1;i<cs.length;i++)if(cs[i]<cs[i-1]+GAP)cs[i]=cs[i-1]+GAP;
+    /* backward pass: clamp to the right edge and restore the gap right
+       -> left; labels that cannot all fit overlap INSIDE instead of
+       spilling out */
+    for(i=cs.length-1;i>=0;i--){
+      if(cs[i]>cw-half)cs[i]=cw-half;
+      if(i>0&&cs[i-1]>cs[i]-GAP)cs[i-1]=cs[i]-GAP;
+    }
+    lbls.forEach(function(l,idx){l.style.left=cs[idx]+"px";});
   });
 }
 /* the army tile hover card - wiki-style: unit pic, human name, def key,
@@ -2165,13 +2433,30 @@ function wikiTipMove(ev){
 /* the metric + team selectors: metrics are static, teams populate on
    every model install (roster knows the real labels) */
 function initEcoControls(model){
-  ECO_TEAM=-1; /* a replay switch clears any isolation */
-  var ms=document.getElementById("ecoMetric");
-  if(ms&&ms.options&&!ms.options.length){
-    ECO_METRICS.forEach(function(m){
-      var o=document.createElement("option");o.value=m[0];o.textContent=m[1];ms.appendChild(o);
+  ECO_SEL={}; /* a replay switch clears every selection */
+  var mg=document.getElementById("ecoMerged");
+  if(mg&&!mg._bound){mg._bound=true;mg.onchange=function(){ECO_MERGED=mg.checked;ex._ecoBucket=-1;renderEcoLegend(MODEL);drawFrame();};}
+  /* the metric PICKER is a popup list (settings-menu style): one click
+     switches the category - the old <select> needed open + pick; the
+     button carries the current metric's name */
+  var mBtn=document.getElementById("ecoMetricBtn"),mMenu=document.getElementById("ecoMetricMenu");
+  if(mBtn&&mMenu&&!mMenu._built){
+    mMenu._built=true;
+    mMenu.innerHTML=ECO_METRICS.map(function(m){
+      return '<span class="eco-item" data-m="'+m[0]+'">'+m[1]+'</span>';
+    }).join("");
+    mMenu.querySelectorAll(".eco-item").forEach(function(it){
+      it.onclick=function(e){
+        ECO_METRIC=it.getAttribute("data-m");
+        mBtn.textContent=it.textContent+" ▾";
+        mMenu.classList.remove("open");
+        ex._ecoBucket=-1;drawFrame();e.stopPropagation();
+      };
     });
-    ms.onchange=function(){ex._ecoBucket=-1;drawFrame();};
+    mBtn.onclick=function(e){mMenu.classList.toggle("open");e.stopPropagation();};
+    document.addEventListener("click",function(e){
+      if(mMenu.classList.contains("open")&&!mMenu.contains(e.target))mMenu.classList.remove("open");
+    });
   }
   /* the player legend replaces the old team dropdown: clicking a nick
      ISOLATES that player's line (click again to un-isolate) */
@@ -2181,14 +2466,27 @@ function initEcoControls(model){
 function renderEcoLegend(model){
   var lg=document.getElementById("ecoLegend");
   if(!lg)return;
+  if(ECO_MERGED){
+    /* merged mode: one chip per ALLYTEAM, side colours, no isolation */
+    var allies=[];
+    (model.teams||[]).forEach(function(t){var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
+    allies.sort(function(a,b){return a-b;});
+    lg.innerHTML=allies.map(function(a){
+      return '<span class="lg-chip"><i style="background:'+allyColor(a)+'"></i>'+
+        esc((model.allyNames&&model.allyNames[a])||("Team "+(a+1)))+'</span>';
+    }).join("");
+    return;
+  }
   lg.innerHTML=(model.teams||[]).map(function(team){
-    return '<span class="lg-chip'+(ECO_TEAM===team?" lg-active":"")+
-      '" onclick="ecoHighlight('+team+')" title="click to isolate this player\u2019s line">'+
+    return '<span class="lg-chip'+(ECO_SEL[team]===1?" lg-active":"")+
+      '" onclick="ecoHighlight('+team+')" title="click to toggle this player\u2019s line">'+
       '<i style="background:'+teamColor(team)+'"></i>'+esc(teamLabelOf(model,team))+'</span>';
   }).join("");
 }
 function ecoHighlight(team){
-  ECO_TEAM=(ECO_TEAM===team)?-1:team;
+  /* multi-select: every chip toggles independently; an empty selection
+     returns every line to full strength */
+  if(ECO_SEL[team])delete ECO_SEL[team];else ECO_SEL[team]=1;
   ex._ecoBucket=-1;
   renderEcoLegend(MODEL);
   drawFrame();
@@ -2208,7 +2506,7 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);profDone();profUI();}
 var last=performance.now();
 /* frame governor: the rAF loop is what taxes weak CPUs.
    - paused and the time not moved (no seek): nothing changed, draw nothing —
@@ -2231,6 +2529,34 @@ function loop(now){PROF.ticks++;var dt=(now-last)/1000;last=now;
     lastDrawnT=t;
   }
   requestAnimationFrame(loop);}
+
+/* display toggles are event-based: the draw loop still reads .checked
+   (cheap), but every change ALSO forces an immediate redraw - without
+   this a toggle while paused did nothing visible until the next seek,
+   because the governor skips draws while paused+unmoved */
+["wrecks","wreckZones","shields","cloaks","hpv1","hpv2","targets"].forEach(function(id){
+  var el=document.getElementById(id);
+  if(el)el.onchange=drawFrame;
+});
+var iconScaleEl=document.getElementById("iconScale");
+if(iconScaleEl)iconScaleEl.oninput=function(){ICON_SCALE=(+this.value)/100;drawFrame();};
+
+/* collapsible panels: click a panel's header to collapse/expand it */
+document.querySelectorAll(".panel").forEach(function(p){
+  var h=p.querySelector("h2");
+  if(h)h.onclick=function(){p.classList.toggle("collapsed");drawFrame();};
+});
+
+/* the gear menu: click to open/close; clicking anywhere else on the page
+   closes it too */
+var cfgBtn=document.getElementById("cfgBtn");
+var cfgMenu=document.getElementById("cfgMenu");
+if(cfgBtn&&cfgMenu){
+  cfgBtn.onclick=function(e){cfgMenu.classList.toggle("open");e.stopPropagation();};
+  document.addEventListener("click",function(e){
+    if(cfgMenu.classList.contains("open")&&e.target!==cfgMenu&&!cfgMenu.contains(e.target))cfgMenu.classList.remove("open");
+  });
+}
 
 /* fullscreen toggle: the whole replay PANEL (stage + seek controls) fills
    the screen via the Fullscreen API; when the API is missing or refuses
@@ -2502,6 +2828,16 @@ function installModel(model){
      until the first seek */
   ["feed","chat","unitCounts"].forEach(function(id){var el=document.getElementById(id);if(el){el._sig=null;el._statSig=null;}});
   initEcoControls(model);
+  /* spectators straight from the roster - the old hardcoded mockup list
+     named players that were never in the game; hide the panel entirely
+     when the game had no spectators */
+  var specs=(model.players||[]).filter(function(p){return p.spectator;});
+  var specEl=document.getElementById("specList");
+  if(specEl){
+    specEl.innerHTML=specs.map(function(p){return "<li>"+esc(p.name)+"</li>";}).join("");
+    var specPanel=specEl.closest?specEl.closest(".panel"):null;
+    if(specPanel)specPanel.style.display=specs.length?"":"none";
+  }
   /* fx art re-resolves on every artifact load: an SVG dropped into
      mockup/fx/ shows up after the next replay switch, no hard refresh */
   fxCACHE={};
@@ -2593,8 +2929,8 @@ function showArtifact(a){
   document.getElementById("infoGame").textContent=model.meta.game;
   document.getElementById("infoEngine").textContent=model.meta.engine;
   document.getElementById("infoDur").textContent=Math.max(1,Math.round(model.END/60))+" minutes";
-  var badge=document.querySelector(".head .badge.win");
-  if(badge&&model.winnerLabel)badge.textContent="Winner: "+model.winnerLabel;
+  /* spoiler policy: the header's winner badge stays hidden for now;
+     a refined awards readout can fill this spot in a future PR */
   document.getElementById("simState").textContent="artifact: ready · "+a.sections.map(function(s){return s.id}).join(" · ");
 }
 

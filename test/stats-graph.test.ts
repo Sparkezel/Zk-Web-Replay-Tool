@@ -46,8 +46,15 @@ test("armyAt: built (alive + finished) and lost per def; exclusions mirror the l
   assert.ok(raiders, "raider row exists");
   assert.equal(raiders.built, 2, "alive finished (1, 3) count as built");
   assert.equal(raiders.lost, 1, "the frame-60 death counts as lost");
-  // under-construction units are owned but not built - no row at all
-  assert.equal(rows.find((r: { def: string }) => r.def === "staticcon"), undefined);
+  // under-construction units are owned but not built - they ride their
+  // row as a clockwise progress circle: nb frames up, bp = the most
+  // advanced one's build fraction; a building-ONLY type still shows
+  const con = rows.find((r: { def: string }) => r.def === "staticcon");
+  assert.ok(con, "the under-construction frame has a row");
+  assert.equal(con.built, 0);
+  assert.equal(con.lost, 0);
+  assert.equal(con.nb, 1);
+  assert.ok(Math.abs((con as { bp: number }).bp - 100 / 255) < 1e-9, "half-built progress");
   assert.equal(rows.find((r: { def: string }) => r.def === "firefly"), undefined);
   assert.equal(rows.find((r: { def: string }) => r.def === "tacnuke"), undefined);
   // the morph victim past its morph is neither built nor lost
