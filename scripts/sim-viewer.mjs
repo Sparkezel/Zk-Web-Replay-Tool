@@ -88,6 +88,7 @@ globalThis.document = {
     return byId.get(id);
   },
   querySelector() { return makeEl("q", "span"); },
+  querySelectorAll() { return []; },
   createElement(tag) { return makeEl("dyn-" + tag, tag); },
   addEventListener() {},
 };
