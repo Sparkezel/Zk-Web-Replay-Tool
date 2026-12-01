@@ -2539,7 +2539,45 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);profSeg("army");renderArmy(MODEL,t);profSeg("hud");updateCmpHud(MODEL,t);updateAwards(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();
+  /* visibility culling: a panel the user cannot see costs nothing - the
+     rAF loop itself already stops in a hidden/folded tab, and off-screen
+     panels (scrolled past, or their window closed) skip their render;
+     each panel's throttle cache is invalidated on re-entry so the first
+     visible frame rebuilds instead of showing the frozen past */
+  if(VISIBLE.map){fitCanvas();draw(MODEL,t);}
+  profSeg("feed");if(VISIBLE.feed)renderFeed(MODEL,t);
+  profSeg("chat");if(VISIBLE.chat)renderChat(MODEL,t);
+  profSeg("eco");if(VISIBLE.eco)drawEco(MODEL,t);
+  profSeg("army");if(VISIBLE.army)renderArmy(MODEL,t);
+  profSeg("hud");if(VISIBLE.map){updateCmpHud(MODEL,t);updateAwards(MODEL,t);}
+  profDone();profUI();}
+
+/* ---- viewport gates ------------------------------------------------
+   defaults to "everything visible" (old browsers, the headless harness);
+   an IntersectionObserver flips the flags as panels leave/enter the
+   viewport and clears the per-panel rebuild gates on re-entry */
+var VISIBLE={map:1,eco:1,army:1,feed:1,chat:1};
+var VIS_OBSERVED={replay:"map",eco:"eco",armyRows:"army",feed:"feed",chat:"chat"};
+if(typeof IntersectionObserver==="function"){
+  var visIO=new IntersectionObserver(function(entries){
+    var revived=[];
+    entries.forEach(function(en){
+      var k=VIS_OBSERVED[en.target.id];if(!k)return;
+      var was=VISIBLE[k];
+      VISIBLE[k]=en.isIntersecting?1:0;
+      if(!was&&VISIBLE[k])revived.push(k);
+    });
+    /* re-entry: drop the throttle caches so the next frame redraws the
+       panel at the CURRENT time instead of showing stale content */
+    if(revived.indexOf("eco")>=0)ex._ecoBucket=-1;
+    if(revived.indexOf("army")>=0){var a=document.getElementById("armyRows");if(a)a._armySig=null;}
+    if(revived.indexOf("map")>=0){var c=document.getElementById("cmpHud");if(c)c._sig=null;}
+  },{rootMargin:"60px"});
+  Object.keys(VIS_OBSERVED).forEach(function(id){
+    var el=document.getElementById(id);if(el)visIO.observe(el);
+  });
+}
 
 /* end-of-game awards: ZK's own categories plus handyman / powerhouse /
    attrition ace / executioner, computed at model build (replay.js) and
