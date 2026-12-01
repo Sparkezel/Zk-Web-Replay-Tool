@@ -39,8 +39,8 @@
      title bar (everything after the h2 hides); the chevron points down
      when open, right when collapsed */
   .panel h2{cursor:pointer;user-select:none}
-  .panel h2::after{content:"BE";float:right;color:var(--dim);font-size:11px;transform:translateY(2px)}
-  .panel.collapsed h2::after{content:"B8"}
+  .panel h2::after{content:"▾";float:right;color:var(--dim);font-size:11px;transform:translateY(2px)}
+  .panel.collapsed h2::after{content:"▸"}
   .panel.collapsed > *:not(h2){display:none}
   .panel h2{margin:0;padding:9px 14px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line)}
   .panel .bd{padding:12px 14px}
@@ -350,6 +350,7 @@
         <div class="bd eco">
           <div class="eco-head">
             <select id="ecoMetric" style="font-size:12px"></select>
+            <label class="chip" style="white-space:nowrap"><input type="checkbox" id="ecoMerged"> merged</label>
             <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
           </div>
           <canvas id="eco" width="760" height="56" style="cursor:crosshair"></canvas>
@@ -392,10 +393,9 @@
 
       <div class="panel">
         <h2>Spectators</h2>
-        <ul class="spec-list">
-          <li>Skel</li><li>Pan1sOfLuck</li><li>Sarathos</li>
-          <li>vrod2000regensburg</li><li>LOB_imperialfist</li><li>KetchupStreamer</li>
-        </ul>
+        <!-- real spectators from the roster (spectator=1); the panel
+             hides itself when the game had none -->
+        <ul class="spec-list" id="specList"></ul>
       </div>
 
       <div class="panel">
@@ -1976,6 +1976,7 @@ var ECO_METRICS = [
   ["damageDealt", "Damage dealt"], ["damageReceived", "Damage received"],
   ["unitsProduced", "Units produced"], ["unitsDied", "Units died"], ["unitsKilled", "Units killed"],
 ];
+var ECO_MERGED = false; /* one summed line per ALLYTEAM instead of one per player */
 var ECO_TEAM = -1; /* isolated player (-1 = all lines at full strength):
    a legend-nick click isolates, clicking again (or a fresh model) resets */
 function ecoMetricName(){var s=document.getElementById("ecoMetric");return s?s.value:"metalProduced";}
@@ -2003,7 +2004,38 @@ function drawEco(model,tm){
   var fld=ecoMetricName();
   var series=[];
   if(model.ecoAll&&model.ecoAll.length){
-    model.ecoAll.forEach(function(t){series.push({team:t.team,col:teamColor(t.team),pts:(t.series&&t.series[fld])||[]});});
+    /* only teams that ACTUALLY PLAYED draw a line: the ECO section
+       records empty team slots too (battle4 carries a team 8 with no
+       players - a phantom dark-green line that exists in no game) */
+    var live={};(model.teams||[]).forEach(function(t){live[t]=1;});
+    var eco=model.ecoAll.filter(function(t){return live[t.team]===1;});
+    if(ECO_MERGED){
+      /* merged mode: one line per ALLYTEAM, the member teams' values
+         summed at every sample (union of their timestamps) - the
+         player-isolation highlight does not apply */
+      var byAlly={};
+      eco.forEach(function(t){
+        var a=allyOfTeam(model,t.team);(byAlly[a]=byAlly[a]||[]).push(t);
+      });
+      Object.keys(byAlly).map(Number).sort(function(a,b){return a-b;}).forEach(function(a){
+        var times=[];
+        byAlly[a].forEach(function(t){
+          var pts=(t.series&&t.series[fld])||[];
+          pts.forEach(function(p){times.push(p[0]);});
+        });
+        times.sort(function(x,y){return x-y;});
+        var pts=[],seen=-1;
+        for(var ti=0;ti<times.length;ti++){
+          var tt=times[ti];if(tt===seen)continue;seen=tt;
+          var v=0;
+          byAlly[a].forEach(function(t){v+=Math.max(0,ZkrReplay.ecoAt(t,fld,tt));});
+          pts.push([tt,v]);
+        }
+        series.push({ally:a,col:a===0?"#34c749":"#eb4636",pts:pts});
+      });
+    }else{
+      eco.forEach(function(t){series.push({team:t.team,col:teamColor(t.team),pts:(t.series&&t.series[fld])||[]});});
+    }
   }else{
     var flat=model.ecoPts;
     series.push({col:T_COLORS[0],pts:flat.map(function(p){return [p[0],p[1]]})});
@@ -2374,6 +2406,8 @@ function wikiTipMove(ev){
    every model install (roster knows the real labels) */
 function initEcoControls(model){
   ECO_TEAM=-1; /* a replay switch clears any isolation */
+  var mg=document.getElementById("ecoMerged");
+  if(mg&&!mg._bound){mg._bound=true;mg.onchange=function(){ECO_MERGED=mg.checked;ex._ecoBucket=-1;renderEcoLegend(MODEL);drawFrame();};}
   var ms=document.getElementById("ecoMetric");
   if(ms&&ms.options&&!ms.options.length){
     ECO_METRICS.forEach(function(m){
@@ -2389,6 +2423,17 @@ function initEcoControls(model){
 function renderEcoLegend(model){
   var lg=document.getElementById("ecoLegend");
   if(!lg)return;
+  if(ECO_MERGED){
+    /* merged mode: one chip per ALLYTEAM, side colours, no isolation */
+    var allies=[];
+    (model.teams||[]).forEach(function(t){var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
+    allies.sort(function(a,b){return a-b;});
+    lg.innerHTML=allies.map(function(a){
+      return '<span class="lg-chip"><i style="background:'+(a===0?"#34c749":"#eb4636")+'"></i>'+
+        esc((model.allyNames&&model.allyNames[a])||("Team "+(a+1)))+'</span>';
+    }).join("");
+    return;
+  }
   lg.innerHTML=(model.teams||[]).map(function(team){
     return '<span class="lg-chip'+(ECO_TEAM===team?" lg-active":"")+
       '" onclick="ecoHighlight('+team+')" title="click to isolate this player\u2019s line">'+
@@ -2738,6 +2783,16 @@ function installModel(model){
      until the first seek */
   ["feed","chat","unitCounts"].forEach(function(id){var el=document.getElementById(id);if(el){el._sig=null;el._statSig=null;}});
   initEcoControls(model);
+  /* spectators straight from the roster - the old hardcoded mockup list
+     named players that were never in the game; hide the panel entirely
+     when the game had no spectators */
+  var specs=(model.players||[]).filter(function(p){return p.spectator;});
+  var specEl=document.getElementById("specList");
+  if(specEl){
+    specEl.innerHTML=specs.map(function(p){return "<li>"+esc(p.name)+"</li>";}).join("");
+    var specPanel=specEl.closest?specEl.closest(".panel"):null;
+    if(specPanel)specPanel.style.display=specs.length?"":"none";
+  }
   /* fx art re-resolves on every artifact load: an SVG dropped into
      mockup/fx/ shows up after the next replay switch, no hard refresh */
   fxCACHE={};
