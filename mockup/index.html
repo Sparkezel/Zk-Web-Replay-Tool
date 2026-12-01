@@ -432,10 +432,10 @@
 <script src="replay.js"></script>
 <script>
 /* ================= page model ================= */
-/* palettes live in replay.js now: 16 warm red/orange hues for even
-   allyteams (ally side), 16 azure->violet for odd (enemy side); each team
-   gets the palette slot of its position among the teams of its own
-   allyteam, so sides never share colours */
+/* palettes live in replay.js now: 16 azure->violet hues for even
+   allyteams (ally side, opening on bright blue), 16 warm red/orange for
+   odd (enemy side); each team gets the palette slot of its position among
+   the teams of its own allyteam, so sides never share colours */
 var T_COLORS = [ZkrReplay.TEAL16[0], ZkrReplay.WARM16[0], ZkrReplay.TEAL16[3], ZkrReplay.WARM16[3]];
 /* the game's unit-cost icon (the H-beam with the lightning on top,
    LuaUI/Images/costIcon.png) for the info box cost line; top scope so
@@ -627,9 +627,9 @@ function allyOfTeam(model,t){
   return mt?mt.ally:t;
 }
 /* one representative colour per ALLYTEAM (merged eco graph, legend chips):
-   its side's palette slot - even allyteams walk the warm ally list,
-   odd the azure/violet enemy list, so an FFA's 3rd/4th side gets its
-   own hue instead of sharing side 1's colour */
+   its side's palette slot - even allyteams walk the azure->violet ally
+   list, odd the warm red/orange enemy list, so an FFA's 3rd/4th side
+   gets its own hue instead of sharing side 1's colour */
 function allyColor(a){
   return (a%2===0?ZkrReplay.TEAL16:ZkrReplay.WARM16)[Math.floor(a/2)%16];
 }
@@ -985,7 +985,7 @@ function draw(model,tm){profSeg("backdrop");
     if(sbAlpha>0){
       cx.lineWidth=1.5;
       for(var ai=0;ai<sbs.length;ai++){
-        var fillCol=ai===0?"255,147,31":"71,210,245";
+        var fillCol=ai===0?"102,102,255":"255,147,31";
         cx.fillStyle="rgba("+fillCol+","+(0.20*sbAlpha).toFixed(3)+")";
         cx.strokeStyle="rgba("+fillCol+","+(0.85*sbAlpha).toFixed(3)+")";
         var polys=sbs[ai]||[];
