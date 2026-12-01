@@ -200,7 +200,7 @@
   .army-row .army-cell+.army-cell{border-left:1px solid var(--line);padding-left:16px}
   .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
   .army-blk{padding:2px 0 6px}
-  .army-bar-wrap{position:relative;margin-bottom:13px}
+  .army-bar-wrap{position:relative;margin-bottom:13px;overflow:hidden}
   .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
   .army-seg{position:relative;min-width:2px}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
@@ -2308,16 +2308,26 @@ function armyBlkHtml(model,team,tm){
 function armyLabelPass(el){
   el.querySelectorAll(".army-bar-wrap").forEach(function(w){
     if(!w.clientWidth)return;
-    var cw=w.clientWidth;
+    var cw=w.clientWidth,GAP=24,half=12,i;
     var lbls=w.querySelectorAll(".army-seg-lbl");
-    var prev=-1e9;
+    var cs=[];
     lbls.forEach(function(l){
       var endFrac=parseFloat(l.getAttribute("data-end"))||0;
-      var half=Math.max(12,(l.offsetWidth||20)/2);
-      var c=Math.max(Math.min(endFrac*cw,cw-half),half,prev+2*12);
-      l.style.left=c+"px";
-      prev=c;
+      /* desired centre: at the segment's end, inside the bar's edges */
+      cs.push(Math.max(Math.min(endFrac*cw,cw-half),half));
     });
+    /* forward pass: enforce the min gap left -> right - the old single
+       pass could chain nudges BEYOND the right edge and spill the wrap
+       into the panel's overflow-x scrollbar */
+    for(i=1;i<cs.length;i++)if(cs[i]<cs[i-1]+GAP)cs[i]=cs[i-1]+GAP;
+    /* backward pass: clamp to the right edge and restore the gap right
+       -> left; labels that cannot all fit overlap INSIDE instead of
+       spilling out */
+    for(i=cs.length-1;i>=0;i--){
+      if(cs[i]>cw-half)cs[i]=cw-half;
+      if(i>0&&cs[i-1]>cs[i]-GAP)cs[i-1]=cs[i]-GAP;
+    }
+    lbls.forEach(function(l,idx){l.style.left=cs[idx]+"px";});
   });
 }
 /* the army tile hover card - wiki-style: unit pic, human name, def key,
