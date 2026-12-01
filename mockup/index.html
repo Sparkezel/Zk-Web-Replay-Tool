@@ -166,8 +166,11 @@
   /* the per-player value bar: sits on its own line above the tiles
      (flex-basis 100%); each segment carries its % and a glowing stopper;
      hovering a segment dims every tile outside its value class */
-  .army-cols{display:flex;gap:14px;align-items:flex-start}
+  .army-cols{display:flex;align-items:flex-start}
   .army-col{flex:1 1 0;min-width:0}
+  /* the divider between the two sides: the middle gap becomes a rule */
+  .army-col+.army-col{border-left:1px solid var(--line);padding-left:16px}
+  .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
   .army-blk{padding:2px 0 6px}
   .army-bar-wrap{position:relative;margin-bottom:13px}
   .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
@@ -745,7 +748,7 @@ function buildArtifactModel(artifact){
   var wrecks=m.wrecks||[];
   return {units:units,projectiles:projectiles,feedData:m.feedData,
     ecoPts:m.ecoPts,blobs:blobs,winner:m.winner,winnerLabel:m.winnerLabel,
-    teamNames:m.teamNames,teamMeta:m.teamMeta,players:m.players||[],startPolys:m.startPolys,teams:teams,
+    teamNames:m.teamNames,teamMeta:m.teamMeta,allyNames:m.allyNames||{},players:m.players||[],startPolys:m.startPolys,teams:teams,
     chatData:m.chatData||[],
     /* autohost polls (resign/kick/exit) — parsed from relayed chat */
     votes:m.votes||[],
@@ -2066,8 +2069,10 @@ function renderArmy(model,tm){
   var teams=(model.teams||[]).slice().sort(function(a,b){return a-b;});
   var cols=[[],[]];
   teams.forEach(function(t){cols[allyOfTeam(model,t)%2].push(t);});
-  var html='<div class="army-cols"><div class="army-col">'+armySideHtml(model,cols[0],tm)+
-    '</div><div class="army-col">'+armySideHtml(model,cols[1],tm)+'</div></div>';
+  var html='<div class="army-cols"><div class="army-col">'+armyHeadHtml(model,cols[0])+
+    armySideHtml(model,cols[0],tm)+
+    '</div><div class="army-col">'+armyHeadHtml(model,cols[1])+
+    armySideHtml(model,cols[1],tm)+'</div></div>';
   el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
   armyLabelPass(el);
   if(!el._barBound){el._barBound=true;
@@ -2095,6 +2100,18 @@ function renderArmy(model,tm){
     node.addEventListener("mousemove",wikiTipMove);
     node.addEventListener("mouseleave",wikiTipHide);
   });
+}
+/* the side column's header: the allyteam's own name when the host
+   wrote one into the startscript ("East"/"West", map-flavoured names),
+   else "Team N"; tinted with the side's first team colour; an empty
+   column (no teams) draws no header */
+function armyHeadHtml(model,teams){
+  if(!teams.length)return "";
+  var seen={},allies=[];
+  teams.forEach(function(t){var a=allyOfTeam(model,t);if(seen[a]===undefined){seen[a]=1;allies.push(a);}});
+  allies.sort(function(a,b){return a-b;});
+  var names=allies.map(function(a){return (model.allyNames&&model.allyNames[a])||("Team "+(a+1));});
+  return '<div class="army-head" style="color:'+teamColor(teams[0])+'">'+esc(names.join(" / "))+'</div>';
 }
 /* one column's worth of player blocks */
 function armySideHtml(model,teams,tm){

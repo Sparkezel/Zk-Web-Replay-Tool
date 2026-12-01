@@ -1136,6 +1136,15 @@
         teamMeta[tn] = { ally: Number(ally), idx, n: list.length };
       });
     }
+    /* allyteam display names from the startscript ("East"/"West", the
+       host's own names); the array is [allyTeam0], [allyTeam1]... so the
+       index IS the allyteam number; artifacts without names read the
+       page's "Team N" fallback */
+    const allyNames = {};
+    for (let ai = 0; ai < ((artifact.roster && artifact.roster.allyteams) || []).length; ai++) {
+      const nm = artifact.roster.allyteams[ai] && artifact.roster.allyteams[ai].name;
+      if (typeof nm === "string" && nm !== "") allyNames[ai] = nm;
+    }
 
     /* per-player roster rows for the Teams table: name, elo, level, clan
        (all live in the demo startscript) plus the command count the engine
@@ -2420,7 +2429,7 @@
       wrecks,
       winner, winnerLabel,
       startPolys,
-      teamNames, teamMeta, players, chatData,
+      teamNames, teamMeta, allyNames, players, chatData,
       votes, metalSpots,
       /* superweapon detonations (Eos/Shockley/Quake/Inferno + Zenith
          meteors) and ground napalm patches — page paints both on the map */
