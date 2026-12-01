@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import "node:child_process";
 
-const artifact = process.argv[2] ?? "mockup/battle.zkr";
+const artifact = process.argv[2] ?? "mockup/battle4.zkr";
 
 // ---------- DOM stubs ----------
 function makeClassList() {
@@ -28,6 +28,8 @@ function makeEl(id, kind = "div") {
     onclick: null, oninput: null,
     getContext() { return makeCx(); },
     querySelector() { return makeEl("q", "span"); },
+    querySelectorAll() { return []; },
+    style: {},
     addEventListener() {},
   };
   return el;
@@ -87,6 +89,7 @@ globalThis.document = {
   },
   querySelector() { return makeEl("q", "span"); },
   createElement(tag) { return makeEl("dyn-" + tag, tag); },
+  addEventListener() {},
 };
 
 // window/globalThis script bits
@@ -129,7 +132,7 @@ globalThis.fetch = (url) => {
   if (p.startsWith("fx/")) p = "mockup/" + p;
   let data;
   try {
-    data = readFileSync(p === "battle.zkr" ? artifact : p);
+    data = readFileSync(p === "battle4.zkr" ? artifact : p);
   } catch (e) {
     return Promise.resolve({ ok: false, status: 404,
       text: () => Promise.resolve(""), arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });

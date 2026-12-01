@@ -70,6 +70,11 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     defs = read_zkr_defs(artifact.read_bytes())
+    # commander portraits: every comm morph stage resolves to its chassis
+    # pic (unitPicKeyFor in mockup/replay.js) - the game ships no per-def
+    # pics for dynamic comm defs, so the five chassis portraits must be
+    # present in every artifact's set
+    defs += [f"comm{ch}" for ch in ("assault", "battle", "recon", "strike", "support")]
     print(f"{len(defs)} distinct unit defs in {artifact.name}")
 
     pics_dir = game_dir / "unitpics_9_11"

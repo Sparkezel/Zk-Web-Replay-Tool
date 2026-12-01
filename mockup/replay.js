@@ -302,14 +302,34 @@
   function setUnitPicBase(url) {
     picBase = String(url || "").replace(/\/?$/, "/");
   }
+  /* commander portraits: the game ships no per-def 9:11 pic for dynamic
+     comm defs (dynXX<level>_, dyntrainer_<chassis>_base and the per-
+     player cNNN_base profiles), but every morph stage of a chassis shares
+     ONE portrait (unitpics_9_11/comm<chassis>.png) - a Strike lvl 1 and
+     a Strike lvl 5 read identically, in the army grid and the info box */
+  function commChassisOfDef(defName) {
+    const ch = /^dyn(assault|battle|recon|strike|support)\d*_/.exec(defName) ||
+      /^dyntrainer_(assault|battle|recon|strike|support)_base$/.exec(defName);
+    return ch ? ch[1] : null;
+  }
+  /* profile base defs carry no chassis in their name - their morph
+     target does; artifactToModel rebuilds this after the morph pairing */
+  const commPicAlias = new Map();
+  function unitPicKeyFor(defName) {
+    const ch = defName ? commChassisOfDef(defName) : null;
+    if (ch) return "comm" + ch;
+    return commPicAlias.get(defName) || defName;
+  }
+
   function unitPicFor(defName) {
     if (!picBase || !defName || typeof Image === "undefined") return null;
-    if (!picCache.has(defName)) {
+    const key = unitPicKeyFor(defName);
+    if (!picCache.has(key)) {
       const im = new Image();
-      im.src = picBase + encodeURIComponent(defName) + ".png";
-      picCache.set(defName, im);
+      im.src = picBase + encodeURIComponent(key) + ".png";
+      picCache.set(key, im);
     }
-    return picCache.get(defName);
+    return picCache.get(key);
   }
 
   function iconFor(iconType) {
@@ -931,6 +951,16 @@
         }
       }
     }
+    /* profile comm base defs (cNNN_base) carry no chassis in their name:
+       the morph chain supplies it - the base morphs into its chassis's
+       level-1 def, so every profile/level stage shares one portrait
+       (see unitPicKeyFor; commChassisOfDef covers the direct names) */
+    for (const [victimId, childId] of morphIntoByUnit) {
+      const vd = defNameOfUnit(victimId);
+      if (!vd || commChassisOfDef(vd)) continue;
+      const ch = commChassisOfDef(defNameOfUnit(childId));
+      if (ch) commPicAlias.set(vd, "comm" + ch);
+    }
     const wdef = new Map();
     for (const w of (artifact.weaponDefs ? artifact.weaponDefs.weapons : [])) wdef.set(w.id, w);
 
@@ -1469,6 +1499,9 @@
         hpMax: hpMax > 0 ? hpMax : undefined,
         team: teamByUnit.has(u.unitID) ? teamByUnit.get(u.unitID) : 0,
         metalCost: info ? (info.metalCost ?? -1) : -1,
+        /* absolute max HP straight from UDEF (d.health at capture time) -
+           the track's hp column is a 0..1 fraction and cannot show it */
+        maxHp: info ? (info.health ?? undefined) : undefined,
         /* effective value: leveled commanders add their morph costs on top
            of the recorded base cost; every other unit stays at metalCost */
         metalValue: info ? (commValueOfDef(info.name, info.metalCost ?? undefined) ?? info.metalCost ?? -1) : -1,
@@ -2613,10 +2646,15 @@
     };
     for (const u of model.units) {
       if (u.t !== team) continue;
-      if (u.drone || u.morph || u.launched) continue;
+      if (u.drone || u.launched) continue;
       const born = u.born ?? 0, died = u.died ?? -1;
+      /* a MORPH VICTIM is the same commander until it morphs: it counts
+         as built while alive, and its morph death is no loss (the comm
+         lives on as its target, which takes over from its own birth).
+         Skipping victims outright hid every mid-morph commander -
+         measured on Otago t=254: 4 of 8 teams showed no comm at all */
       const alive = born <= tm && (died < 0 || died > tm);
-      const lost = died > 0 && died <= tm;
+      const lost = died > 0 && died <= tm && !u.morph;
       if (!alive && !lost) continue;
       const key = u.def || ("def" + u.defID);
       if (alive) {
@@ -2633,6 +2671,9 @@
 
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
+    /* resolves a def to its unit-pic FILE key (commander stages -> their
+       chassis portrait); exported for the army-grid tests */
+    unitPicKeyFor,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
     /* the stock-pile helpers live up here, away from the engAt/stockAt
        export line that PRs #69/#70 also edit (dmgAt / ecoAt...) - keeping

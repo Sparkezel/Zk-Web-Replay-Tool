@@ -91,7 +91,7 @@ function pageRoster() {
 }
 function buildArtifact(dir: string): string {
   const zkr = buildZkrFromResim(pageSnapshot(), { projectiles: "heavy", posRate: 1, roster: pageRoster() });
-  const p = path.join(dir, "battle.zkr");
+  const p = path.join(dir, "battle4.zkr");
   writeFileSync(p, zkr);
   return p;
 }
@@ -136,10 +136,12 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
     width: 380, height: 120,        // canvas intrinsic size (markup-defined in the page)
     clientWidth: 800, clientHeight: 460,
     getContext: () => makeCx(state),
+    style: {} as Record<string, string>,
     onclick: null, oninput: null, onchange: null,
     classList: { add() {}, remove() {}, contains: () => false },
     children: [] as unknown[],
     querySelector: () => makeEl("q"),
+    querySelectorAll: () => [] as unknown[],
     appendChild(c: unknown) { (this.children as unknown[]).push(c); return c; },
     addEventListener() {},
   });
@@ -149,7 +151,7 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
     return els.get(id)!;
   };
   const g = globalThis as Record<string, unknown>;
-  g.document = { getElementById: byId, querySelector: () => makeEl("q"), createElement: (tag: string) => makeEl("dyn-" + tag) };
+  g.document = { getElementById: byId, querySelector: () => makeEl("q"), createElement: (tag: string) => makeEl("dyn-" + tag), addEventListener() {} };
   g.window = globalThis;
   g.addEventListener = () => {};
   g.Image = class {
@@ -234,7 +236,7 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   const artifact = buildArtifact(dir);
   const { byId, state } = await runPage(artifact);
 
-  assert.match(byId("chip").textContent, /rendering battle\.zkr \(\d+ units\)/,
+  assert.match(byId("chip").textContent, /rendering battle4\.zkr \(\d+ units\)/,
     `artifact model must load (simState says: ${byId("simState").textContent})`);
   assert.ok(state.calls > 1000, `canvas must do real drawing (got ${state.calls} calls)`);
   assert.ok(state.raf.length > 0, "the rAF loop must keep scheduling frames");

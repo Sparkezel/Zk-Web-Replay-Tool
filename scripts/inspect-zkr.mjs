@@ -3,7 +3,7 @@
  * does and dump what the renderer would show. Not shipped, not tested — a
  * debugging aid for artifact/viewer mismatch reports.
  *
- *   node scripts/inspect-zkr.mjs [artifactPath]   (default mockup/battle.zkr)
+ *   node scripts/inspect-zkr.mjs [artifactPath]   (default mockup/battle4.zkr)
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 await import("../mockup/replay.js"); // IIFE that sets globalThis.ZkrReplay
 const ZkrReplay = globalThis.ZkrReplay;
 
-const path = process.argv[2] ?? "mockup/battle.zkr";
+const path = process.argv[2] ?? "mockup/battle4.zkr";
 const buf = readFileSync(path);
 const a = await ZkrReplay.parse(new Uint8Array(buf));
 
