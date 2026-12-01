@@ -58,6 +58,7 @@ export const SECTION = {
   STATES: "STAT",
   STOCKPILE: "STCK",
   DAMAGE: "DMG",
+  AWARDS: "AWDS",
   CHAT: "CHAT",
   MAPDRAW: "DRAW",
   MACRO: "MACR",

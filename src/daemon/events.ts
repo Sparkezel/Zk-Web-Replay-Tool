@@ -102,6 +102,18 @@ export interface DmgRecord {
   emp: number;
 }
 
+/** per-team award-stat accumulator row (AWDS section), emitted once a
+ *  second per changed (team, field); field ids:
+ *  0 fire, 1 navy, 2 air, 3 shell, 4 nux, 5 kam, 6 comm, 7 repair,
+ *  8 cap, 9 share, 10 reclaim (see the widget's block comment) */
+export interface AwdRecord {
+  team: number;
+  field: number;
+  frame: number;
+  /** cumulative value for that (team, field) */
+  cum: number;
+}
+
 export interface PosSample {
   frame: number;
   x: number;
@@ -198,6 +210,10 @@ export interface SnapshotData {
   stockpile?: StockRecord[];
   /** cumulative value-normalized damage per team ("Dmg dealt") */
   dmg?: DmgRecord[];
+  /** per-team award metrics (class damage / repair / capture / share / reclaim) */
+  awd?: AwdRecord[];
+  /** the engine's gaia (neutral) team id, or -1 when unknown */
+  gaiaTeam?: number;
   /** per-team economy snapshots, polled every 15 s (widget tst rows) */
   tst?: TstRecord[];
   startboxes?: StartboxData;
@@ -220,6 +236,7 @@ export function newSnapshot(): SnapshotData {
     states: [],
     stockpile: [],
     dmg: [],
+    awd: [],
     tst: [],
   };
 }
@@ -428,6 +445,32 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
         if (!Array.isArray(row) || row.length < 3) continue;
         rows.push({ team: num(row[0], -1), frame: num(row[1], 0), cum: num(row[2], 0), emp: num(row[3], 0) });
       }
+      return;
+    }
+    case "awd": {
+      // per-team award stats, batched by the widget once a second:
+      // p = [[team, field, frame, cum], ...] (fire/navy/air/shell/nux/kam/
+      // comm/repair/cap/share/reclaim; see AwdRecord)
+      const rows = (snap.awd ??= []);
+      for (const row of (ev["p"] ?? []) as Array<[number, number, number, number]>) {
+        if (!Array.isArray(row) || row.length < 4) continue;
+        rows.push({ team: num(row[0], -1), field: num(row[1], -1), frame: num(row[2], 0), cum: num(row[3], 0) });
+      }
+      return;
+    }
+    case "trf": {
+      // unit team change (capture / give), polled by the widget once a
+      // second: u = unitID, o = old team, n = new team; packed as a
+      // "transfer" EVNT record (int1 = new team, int2 = old team)
+      snap.events.push({
+        kind: "transfer", frame: num(ev["f"], 0), unitID: num(ev["u"], -1),
+        int1: num(ev["n"], -1), int2: num(ev["o"], -1), int3: -1,
+      });
+      return;
+    }
+    case "gaia": {
+      // the engine's gaia (neutral) team id, emitted once at start
+      snap.gaiaTeam = num(ev["g"], -1);
       return;
     }
     case "tst": {

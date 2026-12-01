@@ -165,6 +165,7 @@ const EVNT_KIND: Record<string, number> = { spawn: 0, death: 1, finished: 2, tra
  *   repeat: u8 kind, u32 frame, s32 unitID, s32 int1, s32 int2, s32 int3
  *   (spawn: defID, team, builderID — death: killerUnit, killerTeam, weaponDef
  *    gameover: unitID -1, int1 first winner allyteam, int2 winner count
+ *    transfer: int1 = new team, int2 = old team, int3 = -1
  *    wreck: unitID = featureID, int1 = reclaimable metal, int2/int3 = x/z elmos
  *    unwreck: unitID = featureID, int1..3 = -1
  *    engage: unitID = attacker, int1 = victim unitID (rows on victim change
@@ -294,13 +295,20 @@ function metaWithDims(demo: ParsedDemo, snap: SnapshotData, lastSimFrame?: numbe
   const payload = buildMetaSection(demo);
   const mapW = snap.meta.mapW ?? 0;
   const mapH = snap.meta.mapH ?? 0;
-  if (mapW <= 0 || mapH <= 0) return payload;
   try {
     const meta = JSON.parse(new TextDecoder().decode(payload)) as {
       map: { dims: [number, number] | null };
       gameTime?: number;
+      gaiaTeam?: number;
     };
-    meta.map.dims = [mapW, mapH];
+    if (mapW > 0 && mapH > 0) meta.map.dims = [mapW, mapH];
+    // gaia (neutral) team id from the widget: the viewer paints gaia's
+    // army as a neutral side in bright grey instead of a fake player.
+    // Runs even when the dims are missing - a broken meta line must not
+    // silently drop the neutral tag
+    if (snap.gaiaTeam !== undefined && snap.gaiaTeam >= 0) {
+      meta.gaiaTeam = snap.gaiaTeam;
+    }
     if (lastSimFrame !== undefined && lastSimFrame > 0 && meta.gameTime !== undefined) {
       // truncated test run: the timeline must end where the data ends, not
       // at the demo header's full-length game time
@@ -330,7 +338,7 @@ function encodeStartboxes(snap: SnapshotData): Uint8Array | null {
 function encodeUnitDefs(snap: SnapshotData): Uint8Array {
   const rows = [...snap.unitDefs.values()]
     .sort((a, b) => a.defID - b.defID)
-    .map((d) => [d.defID, d.name, d.metalCost ?? -1, d.health ?? -1, d.canMove === undefined ? -1 : d.canMove ? 1 : 0, d.iconType ?? "", d.humanName ?? "", d.cloakRadius ?? -1, d.shieldRadius ?? -1, d.shieldPower ?? -1, d.antiNukeCoverage ?? -1]);
+    .map((d) => [d.defID, d.name, d.metalCost ?? -1, d.health ?? -1, d.canMove === undefined ? -1 : d.canMove ? 1 : 0, d.iconType ?? "", d.humanName ?? "", d.cloakRadius ?? -1, d.shieldRadius ?? -1, d.shieldPower ?? -1, d.antiNukeCoverage ?? -1]);
   return jsonSection({ schema: 1, units: rows });
 }
 
@@ -398,6 +406,28 @@ function encodeDmg(snap: SnapshotData): Uint8Array {
     dv.setUint8(o, Math.max(0, Math.min(255, r.team))); o += 1;
     dv.setFloat32(o, r.cum, true); o += 4;
     dv.setFloat32(o, r.emp, true); o += 4;
+  }
+  return out;
+}
+
+/**
+ * `AWDS` v1 — per-team award metrics (see AwdRecord in events.ts for the
+ * field ids). One row per changed (team, field) per second, cumulative:
+ *
+ *   u32 numRecords
+ *   repeat: u8 team, u8 field, u32 frame, f32 cum
+ */
+function encodeAwards(snap: SnapshotData): Uint8Array {
+  const sorted = [...(snap.awd ?? [])].sort((a, b) => a.frame - b.frame || a.team - b.team || a.field - b.field);
+  const out = new Uint8Array(4 + sorted.length * 10);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, sorted.length, true);
+  let o = 4;
+  for (const r of sorted) {
+    dv.setUint8(o, Math.max(0, Math.min(255, r.team))); o += 1;
+    dv.setUint8(o, Math.max(0, Math.min(255, r.field))); o += 1;
+    dv.setUint32(o, r.frame, true); o += 4;
+    dv.setFloat32(o, r.cum, true); o += 4;
   }
   return out;
 }
@@ -484,6 +514,11 @@ export function buildZkrFromResim(snap: SnapshotData, opts: PackOptions = {}): U
   // artifacts recorded before the widget's dmg rows
   if ((snap.dmg?.length ?? 0) > 0) {
     secs.push({ id: SECTION.DAMAGE, version: 1, payload: encodeDmg(snap), codec });
+  }
+  // per-team award metrics (class damage / repair / capture / share /
+  // reclaim); absent on artifacts recorded before the widget's awd rows
+  if ((snap.awd?.length ?? 0) > 0) {
+    secs.push({ id: SECTION.AWARDS, version: 1, payload: encodeAwards(snap), codec });
   }
   // commanded targets of sent strategic missiles — absent until the
   // resim that grew the widget's ptgt lines; harmless to skip when empty

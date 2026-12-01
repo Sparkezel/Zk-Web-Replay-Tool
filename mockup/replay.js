@@ -138,9 +138,26 @@
   function teamColor(t, teamMeta) {
     if (t === null || t === undefined || t < 0) return "#9aa4aa";
     const m = teamMeta && teamMeta[t];
+    if (m && m.gaia) return "#d8dee4"; /* neutral side: bright grey */
     if (m) return rampColor(m.ally, m.n > 1 ? m.idx / (m.n - 1) : 0);
     const ramp = (t % 2 === 0) ? TEAL16 : WARM16;
     return ramp[Math.floor(t / 2) % 16];
+  }
+
+  /* a unit's team AT time tm: its spawn team until the first transfer
+     row, then the latest row at or before tm (captures recolour the map,
+     the army panel re-attributes ownership). No log = never transferred.
+     Reads .t (page view units) and .team (model units) alike */
+  function teamAt(u, tm) {
+    const log = u && u.teamLog;
+    const team = u ? (u.t !== undefined ? u.t : u.team) : undefined;
+    if (!log || log.length === 0) return team;
+    let cur = team;
+    for (let i = 0; i < log.length; i++) {
+      if (log[i][0] <= tm) cur = log[i][1];
+      else break;
+    }
+    return cur;
   }
 
   /* health ring colour: vibrant green at full health, orange at 60%,
@@ -731,6 +748,23 @@
     return { records: { n, t, team, cum, emp } };
   }
 
+  /* AWDS v1: per-team award metrics, one row per changed (team, field)
+     per second. fields: 0 fire, 1 navy, 2 air, 3 shell, 4 nux, 5 kam,
+     6 comm, 7 repair, 8 cap, 9 share, 10 reclaim (cumulative) */
+  function decodeAwd(dv) {
+    const n = dv.getUint32(0, true);
+    const team = new Uint8Array(n), field = new Uint8Array(n);
+    const t = new Float32Array(n), cum = new Float32Array(n);
+    let o = 4;
+    for (let i = 0; i < n; i++) {
+      team[i] = dv.getUint8(o, true); o += 1;
+      field[i] = dv.getUint8(o, true); o += 1;
+      t[i] = dv.getUint32(o, true) / 30; o += 4;
+      cum[i] = dv.getFloat32(o, true); o += 4;
+    }
+    return { records: { n, team, field, t, cum } };
+  }
+
   async function parse(buf) {
     const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     if (u8.length < 4 || u8[0] !== 0x5a || u8[1] !== 0x4b || u8[2] !== 0x52) {
@@ -786,6 +820,7 @@
       states: raw["STAT"] ? decodeStates(new DataView(raw["STAT"].buffer, raw["STAT"].byteOffset, raw["STAT"].byteLength), raw["STAT"]) : null,
       stock: raw["STCK"] ? decodeStock(new DataView(raw["STCK"].buffer, raw["STCK"].byteOffset, raw["STCK"].byteLength)) : null,
       dmg: raw["DMG"] ? decodeDmg(new DataView(raw["DMG"].buffer, raw["DMG"].byteOffset, raw["DMG"].byteLength)) : null,
+      awd: raw["AWDS"] ? decodeAwd(new DataView(raw["AWDS"].buffer, raw["AWDS"].byteOffset, raw["AWDS"].byteLength)) : null,
     };
   }
 
@@ -1142,6 +1177,27 @@
         teamMeta[tn] = { ally: Number(ally), idx, n: list.length };
       });
     }
+    /* GAIA (neutral) team, tagged by the recorder (META.gaiaTeam):
+       auto-neutral structures on Flats-and-Forests-style maps, chickens
+       in PvE. teamColor paints it bright grey, every player stat and
+       award skips it; old artifacts without the tag have no gaia units
+       and the marker never fires */
+    const gaiaTeam = artifact.meta && artifact.meta.gaiaTeam !== undefined ? artifact.meta.gaiaTeam : -1;
+    if (gaiaTeam >= 0 && teamMeta[gaiaTeam] === undefined) {
+      teamMeta[gaiaTeam] = { ally: -1, idx: 0, n: 1, gaia: true };
+    }
+    /* unit team timelines (capture / give): the widget polls team changes
+       once a second and emits "transfer" EVNT rows; one sorted [t, team]
+       list per unit lets any consumer ask "whose unit was this at tm"
+       (teamAt); units without rows keep their spawn team forever */
+    const transfersByUnit = new Map();
+    for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+      if (r.kind !== "transfer" || r.int1 < 0) continue;
+      let list = transfersByUnit.get(r.unitID);
+      if (!list) { list = []; transfersByUnit.set(r.unitID, list); }
+      list.push([r.frame / 30, r.int1]);
+    }
+    for (const list of transfersByUnit.values()) list.sort((a, b) => a[0] - b[0]);
     /* allyteam display names from the startscript ("East"/"West", the
        host's own names); the array is [allyTeam0], [allyTeam1]... so the
        index IS the allyteam number; artifacts without names read the
@@ -1519,6 +1575,7 @@
         def: info ? info.name : undefined,
         hpMax: hpMax > 0 ? hpMax : undefined,
         team: teamByUnit.has(u.unitID) ? teamByUnit.get(u.unitID) : 0,
+        teamLog: transfersByUnit.get(u.unitID) || null,
         metalCost: info ? (info.metalCost ?? -1) : -1,
         /* absolute max HP straight from UDEF (d.health at capture time) -
            the track's hp column is a 0..1 fraction and cannot show it */
@@ -2418,6 +2475,210 @@
     const metaEnd = artifact.meta && artifact.meta.gameTime ? artifact.meta.gameTime : 0;
     const dims = artifact.meta && artifact.meta.map ? artifact.meta.map.dims : null;
 
+    /* ---------- end-of-game awards ----------------------------------
+       ZK's own categories from awards.lua, recomputed from our recorded
+       sections: pwn/ouch (engine raw damage via the ECO timeline), emp
+       (the DMG section's EMP track), fire/navy/air/shell/nux/kam/comm
+       (the AWDS class-damage fields), cap/share/reclaim/repair (AWDS),
+       mex/mexkill/head (finished mexes, mex deaths, commander deaths —
+       the widget never emits EVNT "finished" rows, so "built" comes from
+       the track's build fraction) and the chicken trio. Plus four
+       customs: handyman (most hp repaired), powerhouse (highest
+       sustained energy income), attritionAce (best value-killed /
+       value-lost ratio) and executioner (most value destroyed).
+       Dropped by ruling or unobservable: rage (no gadget awards it),
+       t3 (same), slow/disarm/terra/rezz/vet (synced-gadget metrics an
+       unsynced recorder cannot see).
+       Qualification mirrors awards.lua: the top team must CLEAR a bar
+       - mean raw damage of the other teams (entries > 100) times a
+       per-type factor, or an absolute floor - so awards mean
+       "exceptional", not just "best". Gaia is excluded everywhere,
+       exactly like the game */
+    const gameEndTm = gameOverFrame >= 0 ? gameOverFrame / 30 : Math.max(endTime, metaEnd);
+    const awardTeams = [];
+    for (const [tn, mt] of Object.entries(teamMeta)) {
+      if (!mt.gaia) awardTeams.push(Number(tn));
+    }
+    const ecoSeriesByTeam = {};
+    for (const x of ecoAll) ecoSeriesByTeam[x.team] = x;
+    const rawDamage = {}, recvDamage = {};
+    for (const t of awardTeams) {
+      const s = ecoSeriesByTeam[t];
+      rawDamage[t] = s ? ecoAt(s, "damageDealt", gameEndTm) : 0;
+      recvDamage[t] = s ? ecoAt(s, "damageReceived", gameEndTm) : 0;
+    }
+    const awdCum = {};
+    const arr = artifact.awd ? artifact.awd.records : null;
+    if (arr) for (let i = 0; i < arr.n; i++) {
+      (awdCum[arr.team[i]] = awdCum[arr.team[i]] || {})[arr.field[i]] = arr.cum[i];
+    }
+    const awdOf = (team, field) => (awdCum[team] && awdCum[team][field]) || 0;
+    const AWD_F = { fire: 0, navy: 1, air: 2, shell: 3, nux: 4, kam: 5, comm: 6, repair: 7, cap: 8, share: 9, reclaim: 10 };
+    const empCum = {};
+    const empRecs = artifact.dmg ? artifact.dmg.records : null;
+    if (empRecs) for (let i = 0; i < empRecs.n; i++) empCum[empRecs.team[i]] = empRecs.emp[i];
+    /* death pass: value killed/lost, commander and mex kills, chicken
+       trophies (full def cost like the game's unitValueKilled; same-team
+       and gaia killers never credit, like awards.lua) */
+    const unitsById = new Map();
+    for (const u of units) unitsById.set(u.id, u);
+    const valueKilled = {}, valueLost = {}, commKills = {}, mexKilled = {}, chickenKills = {};
+    const mexBuilt = {};
+    for (const u of units) {
+      if (u.def !== "staticmex") continue;
+      let fin = true;
+      const tr = u.track;
+      if (tr && tr.n) {
+        fin = false;
+        for (let i = 0; i < tr.n; i++) if (tr.bd[i] >= 255) { fin = true; break; }
+      }
+      if (fin) mexBuilt[u.team] = (mexBuilt[u.team] || 0) + 1;
+    }
+    for (const r of (artifact.evnt ? artifact.evnt.records : [])) {
+      if (r.kind !== "death") continue;
+      const victim = unitsById.get(r.unitID);
+      if (!victim || victim.team === gaiaTeam) continue;
+      const cost = Math.max(0, victim.metalCost ?? 0);
+      valueLost[victim.team] = (valueLost[victim.team] || 0) + cost;
+      const kt = r.int2;
+      if (kt === undefined || kt < 0 || kt === victim.team || kt === gaiaTeam) continue;
+      valueKilled[kt] = (valueKilled[kt] || 0) + cost;
+      if (victim.def === "staticmex") {
+        const tr = victim.track;
+        const at = tr && tr.n ? trackAt(tr, r.frame / 30) : null;
+        if (!at || at.bd === undefined || at.bd >= 0.9 * 255) {
+          mexKilled[kt] = (mexKilled[kt] || 0) + 1;
+        }
+      } else if (victim.commLevel !== undefined) {
+        commKills[kt] = (commKills[kt] || 0) + 1;
+      }
+      const ck = victim.def === "chicken_dragon" ? "dragon"
+        : (victim.def === "chickenflyerqueen" || victim.def === "chickenlandqueen") ? "heart"
+        : victim.def === "roost" ? "sweeper" : null;
+      if (ck) {
+        const row = chickenKills[kt] || (chickenKills[kt] = { dragon: 0, heart: 0, sweeper: 0 });
+        row[ck]++;
+      }
+    }
+    /* sustained (<= 60 s window) peak energy income per team */
+    const peakEnergy = (team) => {
+      const pts = ecoSeriesByTeam[team] ? ecoSeriesByTeam[team].series.energyProduced : null;
+      if (!pts || pts.length < 2) return 0;
+      let peak = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        let j = i + 1;
+        while (j + 1 < pts.length && pts[j + 1][0] - pts[i][0] <= 60) j++;
+        const dt = pts[j][0] - pts[i][0];
+        if (dt > 10) {
+          const rate = (pts[j][1] - pts[i][1]) / dt;
+          if (rate > peak) peak = rate;
+        }
+      }
+      return peak;
+    };
+    const fmtA = (v) => Math.round(v).toLocaleString("en-US");
+    const meanRawExcept = (team) => {
+      let sum = 0, n = 0;
+      for (const t of awardTeams) {
+        if (t !== team && rawDamage[t] > 100) { sum += rawDamage[t]; n++; }
+      }
+      return n > 0 ? sum / n : 0;
+    };
+    const awards = [];
+    const maxTeamOf = (getVal) => {
+      let best = null, bv = 0;
+      for (const t of awardTeams) {
+        const v = getVal(t);
+        if (v > bv) { bv = v; best = t; }
+      }
+      return best !== null ? [best, bv] : null;
+    };
+    /* ZK's damage-family bar: mean RAW damage of the other teams * factor
+       (awards.lua compares every damage metric against awardData.pwn) */
+    const damageMetric = (key, name, getVal, factor, label) => {
+      const w = maxTeamOf(getVal);
+      if (!w || w[1] <= 0) return;
+      if (w[1] > meanRawExcept(w[0]) * factor) {
+        awards.push({ team: w[0], key, name, message: label + fmtA(w[1]) });
+      }
+    };
+    const absoluteMetric = (key, name, getVal, floor, message) => {
+      const w = maxTeamOf(getVal);
+      if (!w || w[1] < floor) return;
+      awards.push({ team: w[0], key, name, message: message(w[1]) });
+    };
+    damageMetric("pwn", "Complete Annihilation", (t) => rawDamage[t], 1, "Damaged value: ");
+    damageMetric("ouch", "Big Purple Heart", (t) => recvDamage[t], 1, "Damage received: ");
+    damageMetric("emp", "EMP Wizard", (t) => empCum[t] || 0, 1.2, "Stunned value: ");
+    damageMetric("fire", "Master Grill-Chef", (t) => awdOf(t, AWD_F.fire), 0.5, "Burnt value: ");
+    damageMetric("navy", "Fleet Admiral", (t) => awdOf(t, AWD_F.navy), 1, "Damaged value: ");
+    damageMetric("air", "Airforce General", (t) => awdOf(t, AWD_F.air), 1, "Damaged value: ");
+    damageMetric("shell", "Turtle Shell", (t) => awdOf(t, AWD_F.shell), 0.5, "Damaged value: ");
+    damageMetric("nux", "Apocalyptic Achievement Award", (t) => awdOf(t, AWD_F.nux), 0.3, "Damaged value: ");
+    damageMetric("kam", "Blaze of Glory", (t) => awdOf(t, AWD_F.kam), 0.3, "Damaged value: ");
+    damageMetric("comm", "Master and Commander", (t) => awdOf(t, AWD_F.comm), 0.3, "Damaged value: ");
+    damageMetric("reclaim", "Spoils of War", (t) => awdOf(t, AWD_F.reclaim), 0.2, "Reclaimed value: ");
+    absoluteMetric("cap", "Master of Puppets", (t) => awdOf(t, AWD_F.cap), 1000, (v) => "Captured value: " + fmtA(v));
+    absoluteMetric("share", "Share Bear", (t) => awdOf(t, AWD_F.share), 5000, (v) => "Shared value: " + fmtA(v));
+    absoluteMetric("mex", "Mineral Prospector", (t) => mexBuilt[t] || 0, 15, (v) => v + " mexes built");
+    absoluteMetric("mexkill", "Loot & Pillage", (t) => mexKilled[t] || 0, 15, (v) => v + " mexes destroyed");
+    absoluteMetric("head", "Head Hunter", (t) => commKills[t] || 0, 3, (v) => v + " Commanders eliminated");
+    absoluteMetric("dragon", "Dragon Slayer", (t) => (chickenKills[t] && chickenKills[t].dragon) || 0, 3, (v) => v + " White Dragons annihilated");
+    absoluteMetric("heart", "Queen Heart Breaker", (t) => (chickenKills[t] && chickenKills[t].heart) || 0, 1, () => "The Chicken Queen has fallen");
+    absoluteMetric("sweeper", "Land Sweeper", (t) => (chickenKills[t] && chickenKills[t].sweeper) || 0, 20, (v) => v + " Nests wiped out");
+    {
+      /* handyman: most hp repaired; the bar is the mean of the other
+         teams' repair (the metric is HP, not damage, so ZK's raw-damage
+         mean would not fit) */
+      const w = maxTeamOf((t) => awdOf(t, AWD_F.repair));
+      if (w && w[1] > 0) {
+        let sum = 0, n = 0;
+        for (const t of awardTeams) {
+          if (t !== w[0] && awdOf(t, AWD_F.repair) > 0) { sum += awdOf(t, AWD_F.repair); n++; }
+        }
+        if (w[1] > (n > 0 ? sum / n : 0)) {
+          awards.push({ team: w[0], key: "handyman", name: "Handyman", message: "HP repaired: " + fmtA(w[1]) });
+        }
+      }
+    }
+    {
+      /* powerhouse: highest sustained (<= 60 s) energy income; a floor of
+         15/s keeps trivial games from awarding it */
+      const w = maxTeamOf((t) => peakEnergy(t));
+      if (w && w[1] >= 15) {
+        awards.push({ team: w[0], key: "powerhouse", name: "Powerhouse", message: "Peak income: " + fmtA(w[1]) + "/s" });
+      }
+    }
+    {
+      /* executioner: most value destroyed */
+      const w = maxTeamOf((t) => valueKilled[t] || 0);
+      if (w && w[1] > 0) {
+        let sum = 0, n = 0;
+        for (const t of awardTeams) {
+          if (t !== w[0] && (valueKilled[t] || 0) > 100) { sum += valueKilled[t]; n++; }
+        }
+        if (w[1] > (n > 0 ? sum / n : 0)) {
+          awards.push({ team: w[0], key: "executioner", name: "Executioner", message: "Value destroyed: " + fmtA(w[1]) });
+        }
+      }
+    }
+    {
+      /* attrition ace: best value-killed / value-lost ratio; only teams
+         that both dealt (>= 1000) and suffered (>= 500) real loss count,
+         and the ratio must beat 1.5 - a 2:1 trade line */
+      let best = null, bestRatio = 1.5;
+      for (const t of awardTeams) {
+        const k = valueKilled[t] || 0, l = valueLost[t] || 0;
+        if (k >= 1000 && l >= 500) {
+          const ratio = k / l;
+          if (ratio > bestRatio) { bestRatio = ratio; best = t; }
+        }
+      }
+      if (best !== null) {
+        awards.push({ team: best, key: "attritionAce", name: "Attrition Ace", message: "Kill/loss ratio: " + bestRatio.toFixed(2) });
+      }
+    }
+
     /* map metal spots (MESP section, written by the widget from the ZK mex
        gadget's rules params); elmos -> map fractions for canvas drawing */
     const mespDimW = dims && dims[0] > 0 ? dims[0] : 16384;
@@ -2434,6 +2695,14 @@
          else synthesized from unit deaths (est. 40% of build cost) */
       wrecks,
       winner, winnerLabel,
+      /* gaia (neutral) team id from the widget (-1 = none); awards and
+         the team timeline consumers read it */
+      gaiaTeam, teamLog: transfersByUnit,
+      gameOverTm: gameOverFrame >= 0 ? gameOverFrame / 30 : -1,
+      /* end-of-game awards (awards.lua's categories + handyman /
+         powerhouse / attrition ace / executioner); the page reveals the
+         panel only past gameOverTm to keep the winner a secret */
+      awards,
       startPolys,
       teamNames, teamMeta, allyNames, players, chatData,
       votes, metalSpots,
@@ -2666,7 +2935,7 @@
       a[field]++;
     };
     for (const u of model.units) {
-      if (u.t !== team) continue;
+      if (teamAt(u, tm) !== team) continue;
       if (u.drone || u.launched) continue;
       const born = u.born ?? 0, died = u.died ?? -1;
       /* a MORPH VICTIM is the same commander until it morphs: it counts
@@ -2731,7 +3000,7 @@
   function armyBarAt(model, team, tm) {
     const cls = { army: 0, econ: 0, defense: 0, other: 0, prod: 0 };
     for (const u of model.units) {
-      if (u.t !== team) continue;
+      if (teamAt(u, tm) !== team) continue;
       if (u.drone || u.launched) continue;
       const born = u.born ?? 0, died = u.died ?? -1;
       if (born > tm || (died > 0 && died <= tm)) continue;
@@ -2748,6 +3017,9 @@
 
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
+    /* a unit's team at time tm (capture/give timelines; no log = spawn
+       team forever) - the page's draw and army panel resolve through it */
+    teamAt,
     /* resolves a def to its unit-pic FILE key (commander stages -> their
        chassis portrait); exported for the army-grid tests */
     unitPicKeyFor,

@@ -312,6 +312,12 @@
         </div>
       </div>
 
+      <!-- ====== end-of-game awards (revealed only past game over - no spoilers) ====== -->
+      <div class="panel" id="awardsPanel" style="display:none">
+        <h2>Awards</h2>
+        <div class="bd" id="awardsRow"></div>
+      </div>
+
       <!-- ====== units per player (live during playback) ====== -->
       <div class="panel">
         <h2>Game stats</h2>
@@ -670,7 +676,7 @@ function buildArtifactModel(artifact){
   var blobs=[];for(var i=0;i<14;i++){blobs.push({x:R(),y:R(),r:.06+R()*.09,s:.5+R()})}
   var units=m.units.map(function(u){
     var hpMax=0;for(var i=0;i<u.track.n;i++)if(u.track.hp[i]/255>hpMax)hpMax=u.track.hp[i]/255;
-    return {id:u.id,t:u.team,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,maxHp:u.maxHp,
+    return {id:u.id,t:u.team,teamLog:u.teamLog||null,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,maxHp:u.maxHp,
       kind:u.kind,icon:u.icon,hpMax:hpMax>0?hpMax:undefined,
       cls:u.cls||"combat",def:u.def,
       /* the info box reads these straight off the selected view unit */
@@ -818,6 +824,10 @@ function buildArtifactModel(artifact){
   return {units:units,projectiles:projectiles,feedData:m.feedData,
     ecoPts:m.ecoPts,blobs:blobs,winner:m.winner,winnerLabel:m.winnerLabel,
     teamNames:m.teamNames,teamMeta:m.teamMeta,allyNames:m.allyNames||{},players:m.players||[],startPolys:m.startPolys,teams:teams,
+    /* neutral team + capture timelines + endgame awards (model-level
+       fields the panels below read) */
+    gaiaTeam:m.gaiaTeam!==undefined?m.gaiaTeam:-1,teamLog:m.teamLog,
+    gameOverTm:m.gameOverTm!==undefined?m.gameOverTm:-1,awardsData:m.awards||[],
     chatData:m.chatData||[],
     /* autohost polls (resign/kick/exit) — parsed from relayed chat */
     votes:m.votes||[],
@@ -1048,7 +1058,7 @@ function draw(model,tm){profSeg("backdrop");
         var d2=ex*ex+ey*ey;
         if(d2<best){best=d2;own=c;}
       });
-      var col=own?teamColor(own.t):"#aeb6ba";
+      var col=own?teamColor(ZkrReplay.teamAt(own,tm)):"#aeb6ba";
       cx.globalAlpha=own?0.55:0.35;
       cx.fillStyle=col;
       cx.beginPath();cx.arc(s.x*W,s.y*H,mr,0,7);cx.fill();
@@ -1535,7 +1545,10 @@ function draw(model,tm){profSeg("backdrop");
        (full hp = exact colour, nearly dead = 50% of each channel);
        building units stay at full colour — their progress reads from the
        yellow build bar below, not from their (growing) hp */
-    var col=teamColor(u.t);
+    /* captured units take their CURRENT owner's colour: the team timeline
+       resolves the unit's team at the drawn instant (no log = spawn team,
+       the cheap path) */
+    var col=teamColor(ZkrReplay.teamAt(u,tm));
     if(hpv2On&&pos.hp!==undefined&&!(pos.bd!==undefined&&pos.bd<1)){
       col=ZkrReplay.damageShade(col,pos.hp);
     }
@@ -1825,11 +1838,13 @@ function draw(model,tm){profSeg("backdrop");
         cx.fillStyle="#ffd21f";
         cx.fillText("Veteran",bx+46*DPR+cx.measureText(killTxt).width+12*DPR,by+44*DPR);
       }
-      /* owner: the player's nick in their team colour, like the feed */
-      var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===SEL.team;})
+      /* owner: the player's nick in their team colour, like the feed;
+         a CAPTURED unit shows its current owner (team timeline) */
+      var selTeam=ZkrReplay.teamAt(SEL,tm);
+      var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===selTeam;})
         .map(function(p){return p.name;}).join(" / ");
       if(owner){
-        cx.fillStyle="rgb("+teamColorStr(SEL.team)+")";
+        cx.fillStyle="rgb("+teamColorStr(selTeam)+")";
         cx.fillText("owner: "+owner,bx+46*DPR,by+62*DPR);
       }
       /* selected unit healthbar: the box's bottom edge, the same
@@ -2506,7 +2521,33 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);updateAwards(MODEL,t);profDone();profUI();}
+
+/* end-of-game awards: ZK's own categories plus handyman / powerhouse /
+   attrition ace / executioner, computed at model build (replay.js) and
+   revealed ONLY once playback passes the game-over moment - seeking
+   back hides it again, the winner stays a secret until the end */
+function updateAwards(model,tm){
+  var panel=document.getElementById("awardsPanel");if(!panel)return;
+  var go=model.gameOverTm!==undefined?model.gameOverTm:-1;
+  var list=model.awardsData||[];
+  if(go<0||tm<go||list.length===0){panel.style.display="none";panel._for=null;return;}
+  panel.style.display="";
+  if(panel._for===model)return;
+  panel._for=model;
+  var rows={};
+  list.forEach(function(a){(rows[a.team]=rows[a.team]||[]).push(a);});
+  document.getElementById("awardsRow").innerHTML=Object.keys(rows).map(function(t){
+    var tn=Number(t);
+    return '<div style="margin:4px 0">'+
+      '<span class="dot" style="background:'+teamColor(tn)+'"></span> '+
+      '<b>'+esc(teamLabelOf(model,tn))+'</b> '+
+      rows[t].map(function(a){
+        return '<span class="lg-chip" title="'+esc(a.message)+'" style="cursor:help">'+esc(a.name)+'</span>';
+      }).join(" ")+
+      '</div>';
+  }).join("");
+}
 var last=performance.now();
 /* frame governor: the rAF loop is what taxes weak CPUs.
    - paused and the time not moved (no seek): nothing changed, draw nothing —
@@ -2907,7 +2948,11 @@ var REPLAYS=[
   {label:"Comet Catcher · travelling-wreck demo",art:"battle5.zkr",title:"Comet Catcher Remake 1.8"},
   /* sandbox of the whole ZK roster (ships, hovers, chickens, planetary
      wars structures, comm levels): the icon-coverage proof */
-  {label:"Dual Icy Run · all-units demo",art:"battle6.zkr",title:"Dual Icy Run v3"}
+  {label:"Dual Icy Run · all-units demo",art:"battle6.zkr",title:"Dual Icy Run v3"},
+  /* auto-neutrals demo: map structures spawn for the GAIA team - the
+     viewer paints them as a bright-grey neutral side, and capturing one
+     recolours it live (first 5 minutes; re-run the full demo later) */
+  {label:"Flats and Forests · neutral-army demo (5 min test)",art:"battle7.zkr",title:"Flats and Forests v2.2"}
 ];
 var curReplay=REPLAYS[0];
 function loadArtifact(url){
