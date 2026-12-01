@@ -2323,6 +2323,15 @@ function loop(now){PROF.ticks++;var dt=(now-last)/1000;last=now;
   }
   requestAnimationFrame(loop);}
 
+/* display toggles are event-based: the draw loop still reads .checked
+   (cheap), but every change ALSO forces an immediate redraw - without
+   this a toggle while paused did nothing visible until the next seek,
+   because the governor skips draws while paused+unmoved */
+["wrecks","wreckZones","shields","cloaks","hpv1","hpv2","targets"].forEach(function(id){
+  var el=document.getElementById(id);
+  if(el)el.onchange=drawFrame;
+});
+
 /* the gear menu: click to open/close; clicking anywhere else on the page
    closes it too */
 var cfgBtn=document.getElementById("cfgBtn");
