@@ -195,28 +195,45 @@ test("viewer model recovers winner, gameover and interpolated positions", async 
   assert.ok(Math.abs(late!.hp - 0.8) < 0.02, `hp steps toward the later probe (got ${late!.hp})`);
 });
 
-test("allyteam palettes: green->cyan->blue vs red->orange->brown, lightness-aware separation", () => {
-  /* allyteam 0 walks green -> cyan -> blue, allyteam 1 red -> orange -> brown;
-     lightness zigzags so every teammate pair stays separable (dE not hue-only) */
-  const c0 = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 0, n: 4 } })!;
-  const c3 = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 3, n: 4 } })!;
-  assert.match(c0, /hsl\(\d+,\d+%,\d+%\)/);
-  assert.notEqual(c0, c3);
-  // across the ramp lightness must vary (not a fixed-lightness hue strip),
-  // and no stop may approach black ("bright ... but not so dark")
-  const lights = [0, 3, 6, 9, 12, 15].map((i) =>
-    Number(ZkrReplay.TEAL16[i]!.match(/hsl\(\d+,\d+%,(\d+)%\)/)![1]));
-  assert.ok(Math.max(...lights) - Math.min(...lights) >= 15, "lightness zigzags on the teal ramp");
-  assert.ok(Math.min(...lights) >= 30, "teal ramp never gets near-black");
-  const warmLights = [0, 3, 6, 9, 12, 15].map((i) =>
-    Number(ZkrReplay.WARM16[i]!.match(/hsl\(\d+,\d+%,(\d+)%\)/)![1]));
-  assert.ok(Math.max(...warmLights) - Math.min(...warmLights) >= 15, "lightness zigzags on the warm ramp");
-  assert.ok(Math.min(...warmLights) >= 25, "warm ramp never gets near-black");
-  // two teammates of the same allyteam share the hue family but differ in colour
+test("allyteam palettes: fixed 16-colour sides (warm ally vs azure-violet enemy, no green)", () => {
+  /* two fixed 16-colour lists picked from the game's colorblind config:
+     ally side = warm reds/oranges (+ pastel rose/pink/orchid accents),
+     enemy side = azure -> violet in a light then a dark wave */
+  const hex = (c: string) => {
+    const m = /^#([0-9a-f]{6})$/.exec(c!)!;
+    return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  };
+  const light = (c: string) => {
+    const [r, g, b] = hex(c);
+    return ((Math.max(r, g, b) + Math.min(r, g, b)) / 2 / 255) * 100;
+  };
+  for (const list of [ZkrReplay.TEAL16!, ZkrReplay.WARM16!]) {
+    assert.equal(list.length, 16, "16 colours per side");
+    assert.equal(new Set(list).size, 16, "all colours unique");
+    list.forEach((c) => assert.match(c, /^#[0-9a-f]{6}$/));
+    list.forEach((c) => {
+      const [r, g, b] = hex(c);
+      assert.ok(!(g > r && g > b), "no green-dominant colour: " + c);
+    });
+    const lights = list.map(light);
+    assert.ok(Math.min(...lights) >= 20, "never near-black");
+  }
+  assert.equal(ZkrReplay.TEAL16![0], "#ff931f", "ally side opens warm orange");
+  assert.equal(ZkrReplay.WARM16![0], "#47d2f5", "enemy side opens azure");
+  assert.equal(ZkrReplay.TEAL16![5], "#ff4242");
+  assert.equal(ZkrReplay.WARM16![7], "#f547f5");
+  // teammates map onto distinct palette slots via teamMeta idx
   const a = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 0, n: 3 } })!;
   const b = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 1, n: 3 } })!;
   const c = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 2, n: 3 } })!;
   assert.notEqual(a, b); assert.notEqual(b, c); assert.notEqual(a, c);
+  // a full 16-team allyteam hits every colour exactly once
+  const seen = new Set(
+    Array.from({ length: 16 }, (_, i) => ZkrReplay.teamColor(0, { 0: { ally: 0, idx: i, n: 16 } })),
+  );
+  assert.equal(seen.size, 16);
+  // sides never share a colour
+  ZkrReplay.TEAL16!.forEach((c) => assert.ok(!ZkrReplay.WARM16!.includes(c)));
 });
 
 test("hp ring colour follows the green->orange->red gradient", () => {

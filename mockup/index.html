@@ -432,9 +432,10 @@
 <script src="replay.js"></script>
 <script>
 /* ================= page model ================= */
-/* palettes live in replay.js now: 16 blue-green hues for even allyteams,
-   16 red-orange for odd; each team gets the ramp slot of its position among
-   the teams of its own allyteam, so sides never share colours */
+/* palettes live in replay.js now: 16 warm red/orange hues for even
+   allyteams (ally side), 16 azure->violet for odd (enemy side); each team
+   gets the palette slot of its position among the teams of its own
+   allyteam, so sides never share colours */
 var T_COLORS = [ZkrReplay.TEAL16[0], ZkrReplay.WARM16[0], ZkrReplay.TEAL16[3], ZkrReplay.WARM16[3]];
 /* the game's unit-cost icon (the H-beam with the lightning on top,
    LuaUI/Images/costIcon.png) for the info box cost line; top scope so
@@ -624,6 +625,13 @@ function antiAllyColor(model,ally,fallbackTeam){
 function allyOfTeam(model,t){
   var mt=model&&model.teamMeta&&model.teamMeta[t];
   return mt?mt.ally:t;
+}
+/* one representative colour per ALLYTEAM (merged eco graph, legend chips):
+   its side's palette slot - even allyteams walk the warm ally list,
+   odd the azure/violet enemy list, so an FFA's 3rd/4th side gets its
+   own hue instead of sharing side 1's colour */
+function allyColor(a){
+  return (a%2===0?ZkrReplay.TEAL16:ZkrReplay.WARM16)[Math.floor(a/2)%16];
 }
 
 /* ---- SVG FX overlays (mockup/fx/) ---------------------------------------
@@ -977,7 +985,7 @@ function draw(model,tm){profSeg("backdrop");
     if(sbAlpha>0){
       cx.lineWidth=1.5;
       for(var ai=0;ai<sbs.length;ai++){
-        var fillCol=ai===0?"52,199,73":"235,70,54";
+        var fillCol=ai===0?"255,147,31":"71,210,245";
         cx.fillStyle="rgba("+fillCol+","+(0.20*sbAlpha).toFixed(3)+")";
         cx.strokeStyle="rgba("+fillCol+","+(0.85*sbAlpha).toFixed(3)+")";
         var polys=sbs[ai]||[];
@@ -2046,7 +2054,7 @@ function drawEco(model,tm){
           byAlly[a].forEach(function(t){v+=Math.max(0,ZkrReplay.ecoAt(t,fld,tt));});
           pts.push([tt,v]);
         }
-        series.push({ally:a,col:a===0?"#34c749":"#eb4636",pts:pts});
+        series.push({ally:a,col:allyColor(a),pts:pts});
       });
     }else{
       eco.forEach(function(t){series.push({team:t.team,col:teamColor(t.team),pts:(t.series&&t.series[fld])||[]});});
@@ -2231,7 +2239,7 @@ function updateCmpHud(model,tm){
     var then=ZkrReplay.ecoAt({series:s},field,Math.max(0,tm-15));
     return Math.max(0,(now-then)/15);
   }
-  var COL0="#34c749",COL1="#eb4636";
+  var COL0=ZkrReplay.TEAL16[0],COL1=ZkrReplay.WARM16[0];
   var stats=[
     ["Total value",function(t){var b=ZkrReplay.armyBarAt(model,t,tm);return b.army+b.econ+b.defense+b.other+b.prod;}],
     ["Army value",function(t){return ZkrReplay.armyBarAt(model,t,tm).army;}],
@@ -2464,7 +2472,7 @@ function renderEcoLegend(model){
     (model.teams||[]).forEach(function(t){var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
     allies.sort(function(a,b){return a-b;});
     lg.innerHTML=allies.map(function(a){
-      return '<span class="lg-chip"><i style="background:'+(a===0?"#34c749":"#eb4636")+'"></i>'+
+      return '<span class="lg-chip"><i style="background:'+allyColor(a)+'"></i>'+
         esc((model.allyNames&&model.allyNames[a])||("Team "+(a+1)))+'</span>';
     }).join("");
     return;

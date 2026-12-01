@@ -107,26 +107,23 @@
     return baseCost + add;
   }
 
-  /* Allyteam palettes as multi-stop hsl walks. Even allyteams: bright
-     green -> dark green -> cyan -> dark blue. Odd allyteams: bright red ->
-     dark red -> orange -> dark brown -> light brown. Lightness zigzags so
-     teammates stay visually separable (16 hard steps 3° apart were not); the
-     family split keeps friend/foe readable at a glance. */
-  const ALLY_STOPS = [
-    [[130, 88, 62], [146, 76, 38], [163, 80, 56], [184, 76, 38], [206, 82, 52]],
-    [[4, 88, 55], [12, 82, 38], [24, 88, 48], [36, 70, 32], [46, 66, 46], [28, 32, 62]],
+  /* Final 16-colour allyteam palettes, picked side by side from the
+     game's own colorblind TeamColorConfig families (color-palette-final
+     .html) with the sides INVERTED from ZK's convention: the ALLY side
+     (even allyteams, left column) walks warm reds/oranges with pastel
+     rose/pink/orchid accents (pink lives here only, never on the enemy
+     side), the ENEMY side (odd allyteams, right column) walks azure ->
+     violet in a light then a dark wave. No green anywhere (developer
+     constraint). TEAL16/WARM16 keep their legacy export names. */
+  const ALLY16 = [
+    ["#ff931f", "#df90ab", "#ffff29", "#e8bad1", "#e89299", "#ff4242", "#c98e6e", "#e4d88b",
+     "#ffaa33", "#edcfe8", "#c65353", "#a96c0a", "#b10b1c", "#7b6114", "#c54120", "#87031f"],
+    ["#47d2f5", "#47a6f5", "#4779f5", "#474cf5", "#6f47f5", "#9c47f5", "#c847f5", "#f547f5",
+     "#0e8baa", "#0e62aa", "#0e3aaa", "#0e12aa", "#310eaa", "#5a0eaa", "#820eaa", "#aa0eaa"],
   ];
   function rampColor(ally, f) {
-    const stops = ALLY_STOPS[ally % 2];
-    const pos = f * (stops.length - 1);
-    const k = Math.min(Math.floor(pos), stops.length - 2);
-    const t = pos - k;
-    const c = [0, 1, 2].map((j) => Math.round(stops[k][j] + (stops[k + 1][j] - stops[k][j]) * t));
-    return "hsl(" + c[0] + "," + c[1] + "%," + c[2] + "%)";
-  }
-  const ALLY16 = ALLY_STOPS.map((_, ally) => []);
-  for (let ally = 0; ally < ALLY_STOPS.length; ally++) {
-    for (let i = 0; i < 16; i++) ALLY16[ally].push(rampColor(ally, i / 15));
+    const list = ALLY16[ally % 2];
+    return list[Math.min(15, Math.max(0, Math.round(f * 15)))];
   }
   const TEAL16 = ALLY16[0], WARM16 = ALLY16[1];
   function teamColor(t, teamMeta) {
