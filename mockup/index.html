@@ -50,6 +50,17 @@
   .stage .overlay-tl{position:absolute;top:10px;left:12px;font-size:12px;color:#c4ccd1;text-shadow:0 1px 2px #000;background:rgba(0,0,0,.35);padding:4px 10px;border-radius:4px}
   /* the gear menu: all display toggles, stacked vertically, top right of
      the map window; opens/closes on the button */
+  /* the comparison HUD: one row per stat, total on the label line,
+     the two sides' share percentages flanking the bar; green = allyteam
+     0's side, red = the other (same colours as the startbox fill) */
+  #cmpHud{position:absolute;left:12px;top:44px;z-index:5;width:230px;
+    display:flex;flex-direction:column;gap:8px;pointer-events:none}
+  #cmpHud .cmp-row{background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 8px}
+  #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
+  #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
+  #cmpHud .cmp-line{display:flex;align-items:center;gap:6px}
+  #cmpHud .cmp-pct{font-size:10px;font-weight:700;width:34px;flex:none;text-align:center}
+  #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
   .cfg-btn{position:absolute;top:10px;right:12px;z-index:6;width:32px;height:30px;border-radius:4px;
     border:1px solid var(--line);background:rgba(20,24,26,.8);color:#c4ccd1;font-size:15px;cursor:pointer;line-height:1}
   .cfg-btn:hover{background:#1d2225;color:#fff}
@@ -57,6 +68,7 @@
     background:rgba(20,24,26,.95);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:170px}
   .cfg-menu.open{display:flex}
   .cfg-menu .chip{display:flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer}
+  .cfg-menu .cfg-slide input[type=range]{width:90px;accent-color:var(--accent)}
   .victory{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,12,10,.55);flex-direction:column;gap:6px}
   .victory.show{display:flex}
   .victory .big{font-size:26px;font-weight:800;letter-spacing:1px;color:var(--gold);text-shadow:0 2px 6px #000}
@@ -249,6 +261,10 @@
                map window) so the seek bar stays clean and the map gets the
                width back; the inputs keep their ids - the draw loop reads
                .checked straight from them wherever they live -->
+          <!-- battle-stat comparison HUD: side totals vs side totals in
+               the map's left whitespace; hidden when the game has no
+               second side (nothing to compare) -->
+          <div id="cmpHud"></div>
           <button id="cfgBtn" class="cfg-btn" title="display settings">&#9881;&#65038;</button>
           <div id="cfgMenu" class="cfg-menu">
             <label class="chip"><input type="checkbox" id="wrecks" checked> wrecks</label>
@@ -258,6 +274,7 @@
             <label class="chip"><input type="checkbox" id="hpv1"> healthv1 (rings)</label>
             <label class="chip"><input type="checkbox" id="hpv2" checked> healthv2 (colour)</label>
             <label class="chip"><input type="checkbox" id="targets" checked> conflict arrows</label>
+            <label class="chip cfg-slide"><input type="range" id="iconScale" min="50" max="220" step="10" value="100"> icon size</label>
           </div>
         </div>
         <div class="controls">
@@ -402,6 +419,8 @@ var MODEL = null;
    clear): lives in the top scope because draw() reads it too — the
    pointer handlers below assign it */
 var SEL = null;
+/* global unit-icon size multiplier (gear menu slider, 0.5x .. 2.2x) */
+var ICON_SCALE = 1;
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function fmt(s){s=Math.max(0,s||0);var m=(s/60)|0;var ss=(s|0)%60;return (m<10?"0":"")+m+":"+(ss<10?"0":"")+ss}
 function teamColor(t){return ZkrReplay.teamColor(t,MODEL&&MODEL.teamMeta)}
@@ -1448,6 +1467,7 @@ function draw(model,tm){profSeg("backdrop");
       multipliers are not flattened back out at the cap */
     var band=(u.commLevel?12*Math.min(2,1+0.2*u.commLevel):12)*icMult*DPR;
     r=Math.max(4.5*DPR,Math.min(band,r*VIEW.z))/VIEW.z;
+    r*=ICON_SCALE; /* the gear menu's icon-size slider (0.5x .. 2.2x) */
     var pos=u.posAt(tm);
     if(!pos)return;
     /* NaN positions are always a data bug (and would smear NaN into the
@@ -2117,6 +2137,57 @@ function renderArmy(model,tm){
     node.addEventListener("mouseleave",wikiTipHide);
   });
 }
+/* battle-stat comparison HUD (map's left whitespace): per-stat side
+   totals - sides split by allyteam parity exactly like the Army section,
+   so every team of a multi-side FFA folds into the two comparison
+   columns. Total value on the row's label line; the sides' SHARE
+   percentages flank the bar (25k vs 75k killed = 25%/75%). Income is
+   the ECO produced-series' rate over the last 15 s. */
+function fmtK(v){v=Math.round(v);return v>=1000?(Math.round(v/100)/10)+"k":String(v);}
+function updateCmpHud(model,tm){
+  var el=document.getElementById("cmpHud");if(!el)return;
+  var sig=Math.floor(tm*2)+":"+model.units.length;
+  if(el._sig===sig)return;el._sig=sig;
+  var sides=[[],[]];
+  (model.teams||[]).forEach(function(t){sides[allyOfTeam(model,t)%2].push(t);});
+  if(!sides[0].length||!sides[1].length){el.innerHTML="";return;}
+  var ecoByTeam={};
+  (model.ecoAll||[]).forEach(function(x){ecoByTeam[x.team]=x.series||{};});
+  function rate(t,field){
+    var s=ecoByTeam[t];if(!s||!s[field]||!s[field].length)return 0;
+    var now=ZkrReplay.ecoAt({series:s},field,tm);
+    var then=ZkrReplay.ecoAt({series:s},field,Math.max(0,tm-15));
+    return Math.max(0,(now-then)/15);
+  }
+  var COL0="#34c749",COL1="#eb4636";
+  var stats=[
+    ["Total value",function(t){var b=ZkrReplay.armyBarAt(model,t,tm);return b.army+b.econ+b.defense+b.other+b.prod;}],
+    ["Army value",function(t){return ZkrReplay.armyBarAt(model,t,tm).army;}],
+    ["Metal income",function(t){return rate(t,"metalProduced");}],
+    ["Energy income",function(t){return rate(t,"energyProduced");}],
+    ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
+  ];
+  var html="";
+  stats.forEach(function(st){
+    var v0=0,v1=0;
+    sides[0].forEach(function(t){v0+=st[1](t);});
+    sides[1].forEach(function(t){v1+=st[1](t);});
+    var tot=v0+v1;
+    var p0=tot>0?Math.round(v0/tot*100):0;
+    html+='<div class="cmp-row">'+
+      '<div class="cmp-top"><span>'+st[0]+'</span><span class="cmp-tot">'+fmtK(tot)+'</span></div>'+
+      '<div class="cmp-line">'+
+        '<span class="cmp-pct" style="color:'+COL0+'">'+p0+'%</span>'+
+        '<div class="cmp-bar">'+
+          '<div style="width:'+p0+'%;background:'+COL0+'"></div>'+
+          '<div style="flex:1;background:'+COL1+'"></div>'+
+        '</div>'+
+        '<span class="cmp-pct" style="color:'+COL1+'">'+(tot>0?100-p0:0)+'%</span>'+
+      '</div></div>';
+  });
+  el.innerHTML=html;
+}
+
 /* the side column's header: the allyteam's own name when the host
    wrote one into the startscript ("East"/"West", map-flavoured names),
    else "Team N"; tinted with the side's first team colour; an empty
@@ -2299,7 +2370,7 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);profDone();profUI();}
 var last=performance.now();
 /* frame governor: the rAF loop is what taxes weak CPUs.
    - paused and the time not moved (no seek): nothing changed, draw nothing —
@@ -2331,6 +2402,8 @@ function loop(now){PROF.ticks++;var dt=(now-last)/1000;last=now;
   var el=document.getElementById(id);
   if(el)el.onchange=drawFrame;
 });
+var iconScaleEl=document.getElementById("iconScale");
+if(iconScaleEl)iconScaleEl.oninput=function(){ICON_SCALE=(+this.value)/100;drawFrame();};
 
 /* the gear menu: click to open/close; clicking anywhere else on the page
    closes it too */
