@@ -70,7 +70,23 @@ export function buildMacroSection(demo: ParsedDemo): Uint8Array {
   return utf8(JSON.stringify(out));
 }
 
-export function buildEcoSection(demo: ParsedDemo): Uint8Array {
+export function buildEcoSection(demo: ParsedDemo, live?: ReadonlyArray<{ team: number }>): Uint8Array {
+  // widget-recorded team stats (tst rows) win: demos finalized by some
+  // servers carry ZERO rows in their trailing team-stat block (measured:
+  // Otago and Comet Catcher), and the widget's own 15 s poll covers those
+  if (live && live.length) {
+    const byTeam = new Map<number, Array<Record<string, number>>>();
+    for (const r of live) {
+      const { team, ...fields } = r as { team: number } & Record<string, number>;
+      let hist = byTeam.get(team);
+      if (!hist) byTeam.set(team, (hist = []));
+      hist.push({ ...fields });
+    }
+    return utf8(JSON.stringify({
+      teams: [...byTeam.entries()].map(([team, stats]) => ({ team, stats })),
+      period: 15, // the widget polls every 450 frames = 15 s game time
+    }));
+  }
   const teams: Array<{ team: number; stats: Array<Record<string, number>> }> = [];
   for (const [team, hist] of demo.teamStats) {
     // every field the demo's team-stat stream carries (metal/energy

@@ -67,16 +67,13 @@
    *  iconType (Spring icons are reliable well past per-fallback heuristics):
    *  econ = production & storage (energy icons, mex, pylon), other = factories, pads,
    *  builders, radar, jammers and commanders, everything else = combat. */
-  /* the army bar's four coloured segments group units exactly as the game
-     treats them; the recorded category set wins over the icon/name
-     heuristics below (old artifacts carry no categories and fall through) */
-  function unitValueClass(defName, iconType, cats) {
-    if (cats && cats.size) {
-      if (cats.has("defence")) return "defense";
-      if (cats.has("econ")) return "econ";
-      if (cats.has("arm")) return "army";
-      return "other";
-    }
+  /* NOTE: the game ships NO arm/econ/defence category sets - UnitDefs
+     carries only the `category` bitmask string ("LAND SMALL TOOFAST"),
+     and nothing in the game reads .categories (measured across units/
+     and all Lua). The army bar therefore classifies from the game's own
+     iconType via armyClassOf (same source of truth as unitValueClass);
+     a recorded-classes UDEF column would always be empty. */
+  function unitValueClass(defName, iconType) {
     const ic = String(iconType || defName || "").toLowerCase();
     const nm = String(defName || "").toLowerCase();
     if (ic.indexOf("energy") === 0 || ic === "mex" || ic === "storage" ||
@@ -311,14 +308,34 @@
   function setUnitPicBase(url) {
     picBase = String(url || "").replace(/\/?$/, "/");
   }
+  /* commander portraits: the game ships no per-def 9:11 pic for dynamic
+     comm defs (dynXX<level>_, dyntrainer_<chassis>_base and the per-
+     player cNNN_base profiles), but every morph stage of a chassis shares
+     ONE portrait (unitpics_9_11/comm<chassis>.png) - a Strike lvl 1 and
+     a Strike lvl 5 read identically, in the army grid and the info box */
+  function commChassisOfDef(defName) {
+    const ch = /^dyn(assault|battle|recon|strike|support)\d*_/.exec(defName) ||
+      /^dyntrainer_(assault|battle|recon|strike|support)_base$/.exec(defName);
+    return ch ? ch[1] : null;
+  }
+  /* profile base defs carry no chassis in their name - their morph
+     target does; artifactToModel rebuilds this after the morph pairing */
+  const commPicAlias = new Map();
+  function unitPicKeyFor(defName) {
+    const ch = defName ? commChassisOfDef(defName) : null;
+    if (ch) return "comm" + ch;
+    return commPicAlias.get(defName) || defName;
+  }
+
   function unitPicFor(defName) {
     if (!picBase || !defName || typeof Image === "undefined") return null;
-    if (!picCache.has(defName)) {
+    const key = unitPicKeyFor(defName);
+    if (!picCache.has(key)) {
       const im = new Image();
-      im.src = picBase + encodeURIComponent(defName) + ".png";
-      picCache.set(defName, im);
+      im.src = picBase + encodeURIComponent(key) + ".png";
+      picCache.set(key, im);
     }
-    return picCache.get(defName);
+    return picCache.get(key);
   }
 
   function iconFor(iconType) {
@@ -858,8 +875,6 @@
         // UDEF v4 column: anti-nuke interception radius (ZK nuke_coverage;
         // ZK's own coverage widget reads the same value)
         antiNukeCoverage: row.length > 10 && row[10] > 0 ? row[10] : undefined,
-        // UDEF v5 column: the game's own category set ("arm econ defence")
-        cats: row.length > 11 && row[11] ? new Set(row[11].split(" ")) : undefined,
       });
     }
     const defNameOfUnit = (unitID) => {
@@ -941,6 +956,16 @@
           }
         }
       }
+    }
+    /* profile comm base defs (cNNN_base) carry no chassis in their name:
+       the morph chain supplies it - the base morphs into its chassis's
+       level-1 def, so every profile/level stage shares one portrait
+       (see unitPicKeyFor; commChassisOfDef covers the direct names) */
+    for (const [victimId, childId] of morphIntoByUnit) {
+      const vd = defNameOfUnit(victimId);
+      if (!vd || commChassisOfDef(vd)) continue;
+      const ch = commChassisOfDef(defNameOfUnit(childId));
+      if (ch) commPicAlias.set(vd, "comm" + ch);
     }
     const wdef = new Map();
     for (const w of (artifact.weaponDefs ? artifact.weaponDefs.weapons : [])) wdef.set(w.id, w);
@@ -1480,16 +1505,17 @@
         hpMax: hpMax > 0 ? hpMax : undefined,
         team: teamByUnit.has(u.unitID) ? teamByUnit.get(u.unitID) : 0,
         metalCost: info ? (info.metalCost ?? -1) : -1,
+        /* absolute max HP straight from UDEF (d.health at capture time) -
+           the track's hp column is a 0..1 fraction and cannot show it */
+        maxHp: info ? (info.health ?? undefined) : undefined,
         /* effective value: leveled commanders add their morph costs on top
            of the recorded base cost; every other unit stays at metalCost */
         metalValue: info ? (commValueOfDef(info.name, info.metalCost ?? undefined) ?? info.metalCost ?? -1) : -1,
         commLevel,
         kind: info && info.canMove === false ? "str" : undefined,
         icon: info ? (info.iconType || (info.name ? info.name.toLowerCase() : undefined)) : undefined,
-        /* value-class bucket for the army bar (defense/econ/army/other;
-           falls back to the icon heuristics on pre-category artifacts) */
-        cls: info ? unitValueClass(info.name, info.iconType, info.cats) : "combat",
-        cats: info ? info.cats : undefined,
+        /* value-class bucket for the per-player stats grid (econ/other/combat) */
+        cls: info ? unitValueClass(info.name, info.iconType) : "combat",
         /* carrier-spawn drones (Firefly/Viper/Spicula/Gull): real map
          * units, but excluded from the feed and the stats grid — they
          * die by the dozen and drown out the units that matter (#36) */
@@ -1507,7 +1533,6 @@
         states: statesByUnit.get(u.unitID) ?? [],
         /* stockpile count track {n, t, c} or null (read with stockAt) */
         stock: stockByUnit.get(u.unitID) ?? null,
-        cats: info ? info.cats : undefined,
         /* stocked missile's humanName (silos): labels the stock counter */
         /* parked-missile list for stockNameAt (silos): [{tm, launch, name}] */
         stockUnits: stockParkedBySilo.get(u.unitID) ?? null,
@@ -2620,26 +2645,31 @@
    *  built desc, then lost desc. */
   function armyAt(model, team, tm) {
     const agg = new Map();
-    const add = (key, name, icon, cats, field) => {
+    const add = (key, name, icon, field) => {
       let a = agg.get(key);
-      if (!a) { a = { def: key, name, icon, cats, built: 0, lost: 0 }; agg.set(key, a); }
+      if (!a) { a = { def: key, name, icon, built: 0, lost: 0 }; agg.set(key, a); }
       a[field]++;
     };
     for (const u of model.units) {
       if (u.t !== team) continue;
-      if (u.drone || u.morph || u.launched) continue;
+      if (u.drone || u.launched) continue;
       const born = u.born ?? 0, died = u.died ?? -1;
+      /* a MORPH VICTIM is the same commander until it morphs: it counts
+         as built while alive, and its morph death is no loss (the comm
+         lives on as its target, which takes over from its own birth).
+         Skipping victims outright hid every mid-morph commander -
+         measured on Otago t=254: 4 of 8 teams showed no comm at all */
       const alive = born <= tm && (died < 0 || died > tm);
-      const lost = died > 0 && died <= tm;
+      const lost = died > 0 && died <= tm && !u.morph;
       if (!alive && !lost) continue;
       const key = u.def || ("def" + u.defID);
       if (alive) {
         const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
         /* built = alive AND finished; under-construction units are owned
            but count in neither column (they have not been built yet) */
-        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", u.cats, "built");
+        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
       } else {
-        add(key, u.name || key, u.icon || "", u.cats, "lost");
+        add(key, u.name || key, u.icon || "", "lost");
       }
     }
     return [...agg.values()].sort((a, b) => b.built - a.built || b.lost - a.lost || a.name.localeCompare(b.name));
@@ -2649,26 +2679,51 @@
    *  split by the game's own class (army/econ/defense/other) plus the grey
    *  in-production part (invested metal of unfinished frames). Lost units
    *  are gone from the bar — it is the army the player owns right now. */
+  /** 4-way class for the army value bar (army/econ/defense/other), from the
+   *  game's own iconType: defense = the 11 defense* icons (turrets, AA,
+   *  shields, torp emplacements - ZK has no other defence marker), then the
+   *  same econ/other rules as unitValueClass; everything else = army. */
+  function armyClassOf(defName, iconType) {
+    const ic = String(iconType || defName || "").toLowerCase();
+    const nm = String(defName || "").toLowerCase();
+    if (ic.indexOf("defense") === 0) return "defense";
+    if (ic.indexOf("energy") === 0 || ic === "mex" || ic === "storage" ||
+        ic === "pylon" || nm.indexOf("energy") === 0) return "econ";
+    if (ic.indexOf("fac") === 0 || ic.indexOf("pad") === 0 || ic === "builder" ||
+        ic === "staticbuilder" || ic === "radar" || ic === "advradar" ||
+        ic.indexOf("jammer") !== -1 || ic.indexOf("commander") === 0 ||
+        ic === "none" || /factory|gantry|hub/.test(nm)) return "other";
+    return "army";
+  }
+  /** the army bar's segments at tm: VALUE of one player's finished army
+   *  split by the 4-way class (armyClassOf) plus the grey in-production
+   *  part (invested metal of unfinished frames). Mid-morph commanders
+   *  count like armyAt does - the victim IS the same commander until its
+   *  morph completes. Lost units are gone - it is the army owned right
+   *  now. */
   function armyBarAt(model, team, tm) {
     const cls = { army: 0, econ: 0, defense: 0, other: 0, prod: 0 };
     for (const u of model.units) {
       if (u.t !== team) continue;
-      if (u.drone || u.morph || u.launched) continue;
+      if (u.drone || u.launched) continue;
       const born = u.born ?? 0, died = u.died ?? -1;
       if (born > tm || (died > 0 && died <= tm)) continue;
       const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
       const bd = tr && tr.bd !== undefined ? tr.bd : 1;
-      if (bd < 1) cls.prod += Math.max(0, u.metalValue) * bd;
-      else {
-        const c = u.cls || unitValueClass(u.def, u.icon, u.cats);
-        cls[c === "combat" ? "army" : c] += Math.max(0, u.metalValue);
-      }
+      /* metalValue is -1 for unresolvable defs and undefined in light
+         fixtures - both read as 0, never NaN */
+      const v = Math.max(0, u.metalValue ?? 0);
+      if (bd < 1) cls.prod += v * bd;
+      else cls[armyClassOf(u.def, u.icon)] += v;
     }
     return cls;
   }
 
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
+    /* resolves a def to its unit-pic FILE key (commander stages -> their
+       chassis portrait); exported for the army-grid tests */
+    unitPicKeyFor,
     parseStartboxes, parseStartboxesBlob, setUnitIconBase, iconFor, iconSize, tintIcon, outlineIcon,
     /* the stock-pile helpers live up here, away from the engAt/stockAt
        export line that PRs #69/#70 also edit (dmgAt / ecoAt...) - keeping
@@ -2679,6 +2734,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, unitValueClass, ECO_FIELDS,
+    engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, armyClassOf, unitValueClass, ECO_FIELDS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

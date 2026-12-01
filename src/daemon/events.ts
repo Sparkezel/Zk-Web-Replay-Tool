@@ -43,9 +43,6 @@ export interface UnitDefInfo {
   canMove?: boolean;
   /** UnitDefs.iconType — unit icon key for the viewer */
   iconType?: string;
-  /** the game's own category set (space-separated: arm econ defence) — the
-   *  army bar's value classes group units exactly as the game treats them */
-  categories?: string;
   /** UnitDefs.humanName — display name for the viewer (e.g. cloakraid → Glaive) */
   humanName?: string;
   /** area-cloak field radius in elmos (units with a Cloaker-type weapon:
@@ -80,6 +77,17 @@ export interface StockRecord {
   unitID: number;
   frame: number;
   count: number;
+}
+
+/** per-team economy snapshot polled by the widget every 15 s (tst rows):
+ *  the graph's ECO timeline when the demo's own trailing team-stat block
+ *  is absent (some demos finalize with zero rows) */
+export interface TstRecord {
+  team: number; frame: number;
+  metalProduced: number; metalUsed: number; metalExcess: number;
+  energyProduced: number; energyUsed: number; energyExcess: number;
+  damageDealt: number; damageReceived: number;
+  unitsProduced: number; unitsDied: number; unitsKilled: number;
 }
 
 /** cumulative value-normalized damage per team, emitted once a second:
@@ -190,6 +198,8 @@ export interface SnapshotData {
   stockpile?: StockRecord[];
   /** cumulative value-normalized damage per team ("Dmg dealt") */
   dmg?: DmgRecord[];
+  /** per-team economy snapshots, polled every 15 s (widget tst rows) */
+  tst?: TstRecord[];
   startboxes?: StartboxData;
 }
 
@@ -210,6 +220,7 @@ export function newSnapshot(): SnapshotData {
     states: [],
     stockpile: [],
     dmg: [],
+    tst: [],
   };
 }
 
@@ -274,7 +285,6 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
         shieldRadius: ev["sr"] !== undefined && ev["sr"] !== null ? num(ev["sr"]) : undefined,
         shieldPower: ev["sp"] !== undefined && ev["sp"] !== null ? num(ev["sp"]) : undefined,
         antiNukeCoverage: ev["anc"] !== undefined && ev["anc"] !== null ? num(ev["anc"]) : undefined,
-        categories: typeof ev["cg"] === "string" && ev["cg"] !== "" ? ev["cg"] : undefined,
       });
       return;
     }
@@ -417,6 +427,24 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       for (const row of (ev["p"] ?? []) as Array<[number, number, number, number?]>) {
         if (!Array.isArray(row) || row.length < 3) continue;
         rows.push({ team: num(row[0], -1), frame: num(row[1], 0), cum: num(row[2], 0), emp: num(row[3], 0) });
+      }
+      return;
+    }
+    case "tst": {
+      // widget team-stat rows (the ECO timeline): p = [[team, frame,
+      // metalProduced, metalUsed, metalExcess, energyProduced, energyUsed,
+      // energyExcess, damageDealt, damageReceived, unitsProduced, unitsDied,
+      // unitsKilled], ...] - recorded when the demo lacks its own block
+      const trows = (snap.tst ??= []);
+      for (const row of (ev["p"] ?? []) as Array<Array<number>>) {
+        if (!Array.isArray(row) || row.length < 13) continue;
+        trows.push({
+          team: num(row[0], -1), frame: num(row[1], 0),
+          metalProduced: num(row[2], 0), metalUsed: num(row[3], 0), metalExcess: num(row[4], 0),
+          energyProduced: num(row[5], 0), energyUsed: num(row[6], 0), energyExcess: num(row[7], 0),
+          damageDealt: num(row[8], 0), damageReceived: num(row[9], 0),
+          unitsProduced: num(row[10], 0), unitsDied: num(row[11], 0), unitsKilled: num(row[12], 0),
+        });
       }
       return;
     }

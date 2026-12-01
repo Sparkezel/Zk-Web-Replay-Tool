@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 await import("../mockup/replay.js");
 const ZkrReplay = globalThis.ZkrReplay;
 
-const path = process.argv[2] ?? "mockup/battle.zkr";
+const path = process.argv[2] ?? "mockup/battle4.zkr";
 const buf = readFileSync(path);
 const a = await ZkrReplay.parse(new Uint8Array(buf));
 const m = ZkrReplay.artifactToModel(a);
