@@ -166,10 +166,14 @@
   /* the per-player value bar: sits on its own line above the tiles
      (flex-basis 100%); each segment carries its % and a glowing stopper;
      hovering a segment dims every tile outside its value class */
-  .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126;margin-bottom:2px}
+  .army-cols{display:flex;gap:14px;align-items:flex-start}
+  .army-col{flex:1 1 0;min-width:0}
+  .army-blk{padding:2px 0 6px}
+  .army-bar-wrap{position:relative;margin-bottom:13px}
+  .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
   .army-seg{position:relative;min-width:2px}
-  .army-seg .army-seg-pct{position:absolute;right:4px;top:-1px;font-size:9px;font-weight:700;line-height:1;color:#0d1114;pointer-events:none}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
+  .army-seg-lbl{position:absolute;top:8px;transform:translateX(-50%);font-size:9px;font-weight:700;color:var(--dim);white-space:nowrap;pointer-events:none}
   .uarm{transition:opacity .15s}
   .uarm-dim{opacity:.35}
   .uarm .cnt .g{color:#54e35c}.uarm .cnt .r{color:#ff5b52}.uarm .cnt .sl{color:#cfd8dc}
@@ -385,9 +389,11 @@ var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbui
    static), jammers and transports: Djinn (amphtransport), Sparrow
    (scoutplane), Owl (radarplane) and their kin; combat units below get
    copper, constructors get the hazard plate, econ/comms/factories none */
-/* the army value bar's segments: army red, econ green, defense blue,
-   other yellow, in-production grey (armyBarAt in replay.js) */
-var ARMY_SEG=[["army","#ff5050"],["econ","#4ecb4e"],["defense","#4d8dff"],["other","#e0c33c"],["prod","#8a9096"]];
+/* the army value bar's segments LEFT -> RIGHT: other (yellow), econ
+   (green), defense (blue), army (red), in-construction (grey) - support
+   value first, combat value last, the growing part at the very end
+   (armyBarAt in replay.js) */
+var ARMY_SEG=[["other","#e0c33c"],["econ","#4ecb4e"],["defense","#4d8dff"],["army","#ff5050"],["prod","#8a9096"]];
 var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
   amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1,scoutplane:1};
 /* NO blanket *scout* rule: every scout-icon unit is an armed raider (Dart,
@@ -2043,37 +2049,77 @@ function renderEcoReadout(model,tm,fld){
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
   /* same 0.5 s throttle as the stats grid: O(teams x units) per rebuild;
-     one row PER PLAYER (their team): unit PICs with the g/r count BELOW
-     the pic; hovering a tile opens the wiki-style card (wikiTipShow) */
+     one block PER PLAYER (their team): the value bar, then unit PICs with
+     the g/r count BELOW the pic; hovering a tile opens the wiki card */
   var sig=Math.floor(tm*2)+":"+model.units.length;
   if(el._armySig===sig)return;el._armySig=sig;
+  /* players sorted by team number, then split into SIDE COLUMNS by
+     allyteam: allyteam 0 (green) fills the LEFT column, allyteam 1 (red)
+     the RIGHT - the section sits under the wide map, so both halves have
+     room; further allyteams (FFA) keep alternating sides */
+  var teams=(model.teams||[]).slice().sort(function(a,b){return a-b;});
+  var cols=[[],[]];
+  teams.forEach(function(t){cols[allyOfTeam(model,t)%2].push(t);});
+  var html='<div class="army-cols"><div class="army-col">'+armySideHtml(model,cols[0],tm)+
+    '</div><div class="army-col">'+armySideHtml(model,cols[1],tm)+'</div></div>';
+  el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
+  armyLabelPass(el);
+  if(!el._barBound){el._barBound=true;
+    /* hovering a bar segment dims ONLY that player's tiles outside the
+       segment's value class; hovering anything else clears every dim */
+    el.addEventListener("mouseover",function(e){
+      var seg=e.target&&e.target.closest?e.target.closest(".army-seg"):null;
+      var blk=seg?(seg.closest?seg.closest(".army-blk"):null):null;
+      var vc=seg?seg.getAttribute("data-vc"):null;
+      if(blk){
+        blk.querySelectorAll(".uarm").forEach(function(t){
+          t.classList[vc&&t.getAttribute("data-vc")!==vc?"add":"remove"]("uarm-dim");
+        });
+      }else{
+        el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
+      }
+    });
+    el.addEventListener("mouseleave",function(){
+      el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
+    });
+  }
+  wikiTipHide();
+  el.querySelectorAll(".uarm").forEach(function(node){
+    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
+    node.addEventListener("mousemove",wikiTipMove);
+    node.addEventListener("mouseleave",wikiTipHide);
+  });
+}
+/* one column's worth of player blocks */
+function armySideHtml(model,teams,tm){
   var html="";
-  (model.teams||[]).forEach(function(team){
+  teams.forEach(function(team){
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
-    /* the value bar: that player's CURRENT army value split into the
-       game-class segments (armyClassOf) + grey in-production metal */
+    /* the value bar: that player's CURRENT army value, segments in
+       display order (other, econ, defense, army, in-construction) with
+       the % labels riding BELOW the bar at each segment's END; the
+       exact pixel positions are nudged apart in armyLabelPass so a
+       sliver segment's label can never hide under its neighbour's */
     var bar=ZkrReplay.armyBarAt(model,team,tm);
     var bt=bar.army+bar.econ+bar.defense+bar.other+bar.prod;
     var barHtml="";
     if(bt>0){
-      var segs="";
+      var segs="",lbls="",cum=0;
       ARMY_SEG.forEach(function(p){
         var v=bar[p[0]];if(v<=0)return;
         segs+='<div class="army-seg" data-vc="'+p[0]+'" style="flex-grow:'+v+
-          ';background:'+p[1]+';color:'+p[1]+'">'+
-          '<span class="army-seg-pct">'+Math.round(v/bt*100)+'%</span>'+
-          '<i class="army-seg-cap"></i></div>';
+          ';background:'+p[1]+';color:'+p[1]+'"><i class="army-seg-cap"></i></div>';
+        cum+=v;
+        lbls+='<span class="army-seg-lbl" data-end="'+(cum/bt)+'">'+
+          Math.round(v/bt*100)+'%</span>';
       });
-      if(segs)barHtml='<div class="army-bar" style="flex-basis:100%">'+segs+'</div>';
+      if(segs)barHtml='<div class="army-bar-wrap"><div class="army-bar">'+segs+
+        '</div><span class="army-lbls">'+lbls+'</span></div>';
     }
-    html+='<div class="army-p">'+barHtml+'<span class="p-nick" style="color:'+teamColor(team)+'">'+
-      esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
+    html+='<div class="army-blk">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
+      teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
     rows.forEach(function(r){
-      /* the 9:11 build pic the selection box shows; a def the game ships
-         no pic for (and the radar icon exists for) degrades on load
-         error instead of rendering a broken image - data-fb swaps in the
-         radar icon once, then gives up */
       var pic=ZkrReplay.unitPicFor(r.def);
       var psrc=pic&&pic.src?pic.src:"";
       var fsrc="";
@@ -2091,8 +2137,6 @@ function renderArmy(model,tm){
       }
       var rcls=HAZARD_ICONS[r.icon]?"hz":(isSilverIcon(r.icon)?"sv":
         (ZkrReplay.unitValueClass(r.def,r.icon)==="combat"?"cb":""));
-      /* def-keyed cost/hp lookup for the hover card, cached per model:
-         every unit of a def shares the same UDEF numbers */
       if(!model._defCH){model._defCH={};
         model.units.forEach(function(vu){
           if(vu.def&&model._defCH[vu.def]===undefined)
@@ -2107,28 +2151,27 @@ function renderArmy(model,tm){
         '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+'</span>'+
         '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span></span></div>';
     });
-    html+="</span></div>";
+    html+="</span></div></div>";
   });
-  el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
-  if(!el._barBound){el._barBound=true;
-    /* hovering a bar segment dims every tile outside its value class;
-       leaving the bar (or hovering anything else) restores full opacity */
-    el.addEventListener("mouseover",function(e){
-      var seg=e.target&&e.target.closest?e.target.closest(".army-seg"):null;
-      var vc=seg?seg.getAttribute("data-vc"):null;
-      el.querySelectorAll(".uarm").forEach(function(t){
-        t.classList[vc&&t.getAttribute("data-vc")!==vc?"add":"remove"]("uarm-dim");
-      });
+  return html;
+}
+/* after each rebuild: place the % labels under their segment END in
+   device px, then nudge overlapping labels apart (a 1% sliver would
+   otherwise hide under its neighbour) - pure CSS % would centre them
+   with no way to enforce a gap */
+function armyLabelPass(el){
+  el.querySelectorAll(".army-bar-wrap").forEach(function(w){
+    if(!w.clientWidth)return;
+    var cw=w.clientWidth;
+    var lbls=w.querySelectorAll(".army-seg-lbl");
+    var prev=-1e9;
+    lbls.forEach(function(l){
+      var endFrac=parseFloat(l.getAttribute("data-end"))||0;
+      var half=Math.max(12,(l.offsetWidth||20)/2);
+      var c=Math.max(Math.min(endFrac*cw,cw-half),half,prev+2*12);
+      l.style.left=c+"px";
+      prev=c;
     });
-    el.addEventListener("mouseleave",function(){
-      el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
-    });
-  }
-  wikiTipHide();
-  el.querySelectorAll(".uarm").forEach(function(node){
-    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
-    node.addEventListener("mousemove",wikiTipMove);
-    node.addEventListener("mouseleave",wikiTipHide);
   });
 }
 /* the army tile hover card - wiki-style: unit pic, human name, def key,
