@@ -204,9 +204,21 @@ local function maybeUdef(defID)
   local anc = tonumber(cpU.nuke_coverage)
   local an = ""
   if anc ~= nil then an = ',"anc":' .. anc end
+  -- the game's own value classes (arm/econ/defence): the army bar's four
+  -- coloured segments group units exactly as the game treats them
+  local parts = {}
+  if d.categories then
+    for k, v in pairs(d.categories) do
+      if type(k) == "string" and (v == true or v == k) then parts[#parts + 1] = k
+      elseif type(k) == "number" and type(v) == "string" then parts[#parts + 1] = v end
+    end
+    table.sort(parts)
+  end
+  local cg = table.concat(parts, " ")
   emit('{"t":"udef","d":' .. defID .. ',"n":"' .. d.name .. '","m":' .. num(d.metalCost) ..
     ',"hp":' .. num(d.health) .. ',"mv":' .. (d.canMove and 1 or 0) ..
-    ',"ic":"' .. (d.iconType or "") .. '","hn":"' .. (d.humanName or "") .. '"' .. cr .. sr .. an .. '}')
+    ',"ic":"' .. (d.iconType or "") .. '","hn":"' .. (d.humanName or "") .. '"' .. cr .. sr ..
+    (cg ~= "" and ',"cg":"' .. cg .. '"' or "") .. an .. '}')
 end
 
 -- Zero-K marks most fake weapons (targeting proxies, bogus bombs) with

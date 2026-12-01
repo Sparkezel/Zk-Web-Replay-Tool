@@ -43,6 +43,9 @@ export interface UnitDefInfo {
   canMove?: boolean;
   /** UnitDefs.iconType — unit icon key for the viewer */
   iconType?: string;
+  /** the game's own category set (space-separated: arm econ defence) — the
+   *  army bar's value classes group units exactly as the game treats them */
+  categories?: string;
   /** UnitDefs.humanName — display name for the viewer (e.g. cloakraid → Glaive) */
   humanName?: string;
   /** area-cloak field radius in elmos (units with a Cloaker-type weapon:
@@ -271,6 +274,7 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
         shieldRadius: ev["sr"] !== undefined && ev["sr"] !== null ? num(ev["sr"]) : undefined,
         shieldPower: ev["sp"] !== undefined && ev["sp"] !== null ? num(ev["sp"]) : undefined,
         antiNukeCoverage: ev["anc"] !== undefined && ev["anc"] !== null ? num(ev["anc"]) : undefined,
+        categories: typeof ev["cg"] === "string" && ev["cg"] !== "" ? ev["cg"] : undefined,
       });
       return;
     }

@@ -70,6 +70,16 @@
   .team-table td{padding:6px 8px;border-bottom:1px solid #30373b}
   .team-table th.num,.team-table td.num{text-align:right;font-variant-numeric:tabular-nums}
   .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px;vertical-align:-1px}
+  /* army value bar: one row per player, sits above the nick and separates
+     that player's army from the army above it; segments = the game's own
+     value classes, each capped with a glowing stopper and its % readout */
+  .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
+  .army-seg{position:relative;display:flex;align-items:center;min-width:2px}
+  .army-seg .army-seg-pct{position:absolute;right:8px;font-size:9px;font-weight:700;line-height:1;color:#0d1114;text-shadow:0 0 3px rgba(255,255,255,.55);pointer-events:none}
+  .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
+  .army-nick-row td{padding:3px 8px 5px;font-size:11.5px;color:#c4ccd1}
+  .army-bar-row td{padding:5px 8px 0}
+  .dim-row td{opacity:.45}
   .winner-row td{background:rgba(106,184,64,.08)}
   .win-txt{color:var(--accent);font-size:11.5px;margin-left:6px}
   .spec-list{display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none;color:var(--dim)}
@@ -1907,22 +1917,57 @@ function syncEcoTeam(){
 }
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
-  /* same 0.5 s throttle as the stats grid: O(units) per rebuild */
+  /* same 0.5 s throttle as the stats grid: O(units x teams) per rebuild */
   var sig=Math.floor(tm*2)+":"+ECO_TEAM+":"+model.units.length;
   if(el._armySig===sig)return;el._armySig=sig;
-  var rows=ZkrReplay.armyAt(model,ECO_TEAM,tm);
+  /* every player's army in one table, top to bottom: the value bar sits
+     above the nick and separates this player's army from the one above it;
+     the probed team stays full opacity, the rest dim */
+  var ARMY_SEG=[["army","#ff5050"],["econ","#4ecb4e"],["defense","#4d8dff"],["other","#e0c33c"],["prod","#8a9096"]];
   var html="";
-  rows.forEach(function(r){
-    var pic="";
-    if(r.icon){
-      var im=ZkrReplay.iconFor(r.icon);
-      if(im&&im.src)pic='<img src="'+im.src+'" style="width:20px;height:20px;vertical-align:middle">';
+  (model.teams||[ECO_TEAM]).forEach(function(team){
+    var rows=ZkrReplay.armyAt(model,team,tm);
+    if(!rows.length)return;
+    var bar=ZkrReplay.armyBarAt(model,team,tm);
+    var total=bar.army+bar.econ+bar.defense+bar.other+bar.prod;
+    if(total>0){
+      var segs="";
+      ARMY_SEG.forEach(function(p){
+        var v=bar[p[0]];if(v<=0)return;
+        segs+='<div class="army-seg" data-cat="'+p[0]+'" style="flex-grow:'+v+';color:'+p[1]+';background:'+p[1]+'">'+
+          '<span class="army-seg-pct">'+Math.round(v/total*100)+'%</span><i class="army-seg-cap"></i></div>';
+      });
+      if(segs)html+='<tr class="army-bar-row"><td colspan="4"><div class="army-bar">'+segs+'</div></td></tr>';
     }
-    html+='<tr><td>'+pic+'</td><td>'+esc(r.name)+'</td>'+
-      '<td class="num">'+r.built+'</td><td class="num">'+r.lost+'</td></tr>';
+    html+='<tr class="army-nick-row"><td colspan="4"><span class="dot" style="background:'+teamColor(team)+'"></span>'+esc(teamLabelOf(model,team))+(team===ECO_TEAM?' <span style="color:#9fb0b8">\u00b7 probed</span>':'')+'</td></tr>';
+    rows.forEach(function(r){
+      var pic="";
+      if(r.icon){
+        var im=ZkrReplay.iconFor(r.icon);
+        if(im&&im.src)pic='<img src="'+im.src+'" style="width:20px;height:20px;vertical-align:middle">';
+      }
+      var cat=ZkrReplay.unitValueClass(r.def,r.icon,r.cats);
+      html+='<tr'+(team!==ECO_TEAM?' class="dim-row"':'')+' data-cat="'+cat+'"><td>'+pic+'</td><td>'+esc(r.name)+'</td>'+
+        '<td class="num">'+r.built+'</td><td class="num">'+r.lost+'</td></tr>';
+    });
   });
   el.innerHTML=html||'<tr><td colspan="4" style="color:#9fb0b8">no units yet</td></tr>';
 }
+/* hovering a bar segment highlights the rows of that value class; the grey
+   in-production segment matches no rows (they are not listed) and clears */
+(function(){
+  var el=document.getElementById("armyRows");if(!el||el._armyBound)return;el._armyBound=true;
+  el.addEventListener("mouseover",function(e){
+    var seg=e.target&&e.target.closest?e.target.closest(".army-seg"):null;
+    var cat=seg?seg.getAttribute("data-cat"):null;
+    el.querySelectorAll("tr[data-cat]").forEach(function(tr){
+      tr.style.background=(cat&&tr.getAttribute("data-cat")===cat)?"rgba(255,255,255,.07)":"";
+    });
+  });
+  el.addEventListener("mouseleave",function(){
+    el.querySelectorAll("tr[data-cat]").forEach(function(tr){tr.style.background="";});
+  });
+})();
 /* the metric + team selectors: metrics are static, teams populate on
    every model install (roster knows the real labels) */
 function initEcoControls(model){

@@ -67,7 +67,16 @@
    *  iconType (Spring icons are reliable well past per-fallback heuristics):
    *  econ = production & storage (energy icons, mex, pylon), other = factories, pads,
    *  builders, radar, jammers and commanders, everything else = combat. */
-  function unitValueClass(defName, iconType) {
+  /* the army bar's four coloured segments group units exactly as the game
+     treats them; the recorded category set wins over the icon/name
+     heuristics below (old artifacts carry no categories and fall through) */
+  function unitValueClass(defName, iconType, cats) {
+    if (cats && cats.size) {
+      if (cats.has("defence")) return "defense";
+      if (cats.has("econ")) return "econ";
+      if (cats.has("arm")) return "army";
+      return "other";
+    }
     const ic = String(iconType || defName || "").toLowerCase();
     const nm = String(defName || "").toLowerCase();
     if (ic.indexOf("energy") === 0 || ic === "mex" || ic === "storage" ||
@@ -849,6 +858,8 @@
         // UDEF v4 column: anti-nuke interception radius (ZK nuke_coverage;
         // ZK's own coverage widget reads the same value)
         antiNukeCoverage: row.length > 10 && row[10] > 0 ? row[10] : undefined,
+        // UDEF v5 column: the game's own category set ("arm econ defence")
+        cats: row.length > 11 && row[11] ? new Set(row[11].split(" ")) : undefined,
       });
     }
     const defNameOfUnit = (unitID) => {
@@ -1475,8 +1486,10 @@
         commLevel,
         kind: info && info.canMove === false ? "str" : undefined,
         icon: info ? (info.iconType || (info.name ? info.name.toLowerCase() : undefined)) : undefined,
-        /* value-class bucket for the per-player stats grid (econ/other/combat) */
-        cls: info ? unitValueClass(info.name, info.iconType) : "combat",
+        /* value-class bucket for the army bar (defense/econ/army/other;
+           falls back to the icon heuristics on pre-category artifacts) */
+        cls: info ? unitValueClass(info.name, info.iconType, info.cats) : "combat",
+        cats: info ? info.cats : undefined,
         /* carrier-spawn drones (Firefly/Viper/Spicula/Gull): real map
          * units, but excluded from the feed and the stats grid — they
          * die by the dozen and drown out the units that matter (#36) */
@@ -1494,6 +1507,7 @@
         states: statesByUnit.get(u.unitID) ?? [],
         /* stockpile count track {n, t, c} or null (read with stockAt) */
         stock: stockByUnit.get(u.unitID) ?? null,
+        cats: info ? info.cats : undefined,
         /* stocked missile's humanName (silos): labels the stock counter */
         /* parked-missile list for stockNameAt (silos): [{tm, launch, name}] */
         stockUnits: stockParkedBySilo.get(u.unitID) ?? null,
@@ -2606,9 +2620,9 @@
    *  built desc, then lost desc. */
   function armyAt(model, team, tm) {
     const agg = new Map();
-    const add = (key, name, icon, field) => {
+    const add = (key, name, icon, cats, field) => {
       let a = agg.get(key);
-      if (!a) { a = { def: key, name, icon, built: 0, lost: 0 }; agg.set(key, a); }
+      if (!a) { a = { def: key, name, icon, cats, built: 0, lost: 0 }; agg.set(key, a); }
       a[field]++;
     };
     for (const u of model.units) {
@@ -2623,12 +2637,34 @@
         const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
         /* built = alive AND finished; under-construction units are owned
            but count in neither column (they have not been built yet) */
-        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", "built");
+        if (!tr || tr.bd === undefined || tr.bd >= 1) add(key, u.name || key, u.icon || "", u.cats, "built");
       } else {
-        add(key, u.name || key, u.icon || "", "lost");
+        add(key, u.name || key, u.icon || "", u.cats, "lost");
       }
     }
     return [...agg.values()].sort((a, b) => b.built - a.built || b.lost - a.lost || a.name.localeCompare(b.name));
+  }
+
+  /** the army bar's segments at tm: VALUE of one player's finished army
+   *  split by the game's own class (army/econ/defense/other) plus the grey
+   *  in-production part (invested metal of unfinished frames). Lost units
+   *  are gone from the bar — it is the army the player owns right now. */
+  function armyBarAt(model, team, tm) {
+    const cls = { army: 0, econ: 0, defense: 0, other: 0, prod: 0 };
+    for (const u of model.units) {
+      if (u.t !== team) continue;
+      if (u.drone || u.morph || u.launched) continue;
+      const born = u.born ?? 0, died = u.died ?? -1;
+      if (born > tm || (died > 0 && died <= tm)) continue;
+      const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
+      const bd = tr && tr.bd !== undefined ? tr.bd : 1;
+      if (bd < 1) cls.prod += Math.max(0, u.metalValue) * bd;
+      else {
+        const c = u.cls || unitValueClass(u.def, u.icon, u.cats);
+        cls[c === "combat" ? "army" : c] += Math.max(0, u.metalValue);
+      }
+    }
+    return cls;
   }
 
   global.ZkrReplay = {
@@ -2643,6 +2679,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, dmgAt, ecoAt, armyAt, ECO_FIELDS,
+    engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, unitValueClass, ECO_FIELDS,
   };
 })(typeof window !== "undefined" ? window : globalThis);
