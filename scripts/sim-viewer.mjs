@@ -89,6 +89,7 @@ globalThis.document = {
   },
   querySelector() { return makeEl("q", "span"); },
   createElement(tag) { return makeEl("dyn-" + tag, tag); },
+  addEventListener() {},
 };
 
 // window/globalThis script bits
