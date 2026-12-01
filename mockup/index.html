@@ -985,7 +985,7 @@ function draw(model,tm){profSeg("backdrop");
     if(sbAlpha>0){
       cx.lineWidth=1.5;
       for(var ai=0;ai<sbs.length;ai++){
-        var fillCol=ai===0?"102,102,255":"255,147,31";
+        var fillCol=ai===0?"102,102,255":"255,0,0";
         cx.fillStyle="rgba("+fillCol+","+(0.20*sbAlpha).toFixed(3)+")";
         cx.strokeStyle="rgba("+fillCol+","+(0.85*sbAlpha).toFixed(3)+")";
         var polys=sbs[ai]||[];

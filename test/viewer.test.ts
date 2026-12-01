@@ -200,7 +200,8 @@ test("allyteam palettes: fixed 16-colour sides (azure-violet ally vs warm enemy,
      ally side = azure -> violet (light then dark wave), opening on the
      bright blue promoted from the old dark-navy slot 12 (the demoted
      azure sits at slot 12); enemy side = warm reds/oranges (+ pastel
-     rose/pink/orchid accents) with pure bright red at slot 6 */
+     rose/pink/orchid accents) opening on true red; the demoted orange
+     sits at slot 6 */
   const hex = (c: string) => {
     const m = /^#([0-9a-f]{6})$/.exec(c!)!;
     return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
@@ -221,9 +222,9 @@ test("allyteam palettes: fixed 16-colour sides (azure-violet ally vs warm enemy,
     assert.ok(Math.min(...lights) >= 20, "never near-black");
   }
   assert.equal(ZkrReplay.TEAL16![0], "#6666ff", "ally side opens on bright blue");
-  assert.equal(ZkrReplay.WARM16![0], "#ff931f", "enemy side opens warm orange");
+  assert.equal(ZkrReplay.WARM16![0], "#ff0000", "enemy side opens on true red");
   assert.equal(ZkrReplay.TEAL16![5], "#9c47f5");
-  assert.equal(ZkrReplay.WARM16![5], "#ff0000", "enemy slot 6 is pure bright red");
+  assert.equal(ZkrReplay.WARM16![5], "#ff931f", "the demoted orange sits at slot 6");
   assert.equal(ZkrReplay.TEAL16![11], "#47d2f5", "the demoted azure sits at slot 12");
   // teammates map onto distinct palette slots via teamMeta idx
   const a = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 0, n: 3 } })!;
