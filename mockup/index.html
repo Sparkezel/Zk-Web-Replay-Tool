@@ -163,6 +163,15 @@
   #wikiTip .wt-r{color:#ff5b52;font-weight:700}
   .uarm .cnt{font-size:11px;font-weight:700;line-height:13px;margin-top:1px;
     text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 -1px 0 #000}
+  /* the per-player value bar: sits on its own line above the tiles
+     (flex-basis 100%); each segment carries its % and a glowing stopper;
+     hovering a segment dims every tile outside its value class */
+  .army-bar{display:flex;width:100%;height:7px;border-radius:2px;overflow:hidden;background:#1b2126;margin-bottom:2px}
+  .army-seg{position:relative;min-width:2px}
+  .army-seg .army-seg-pct{position:absolute;right:4px;top:-1px;font-size:9px;font-weight:700;line-height:1;color:#0d1114;pointer-events:none}
+  .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
+  .uarm{transition:opacity .15s}
+  .uarm-dim{opacity:.35}
   .uarm .cnt .g{color:#54e35c}.uarm .cnt .r{color:#ff5b52}.uarm .cnt .sl{color:#cfd8dc}
   .legend{font-size:11.5px;color:var(--dim)}
   .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 8px}
@@ -376,6 +385,9 @@ var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbui
    static), jammers and transports: Djinn (amphtransport), Sparrow
    (scoutplane), Owl (radarplane) and their kin; combat units below get
    copper, constructors get the hazard plate, econ/comms/factories none */
+/* the army value bar's segments: army red, econ green, defense blue,
+   other yellow, in-production grey (armyBarAt in replay.js) */
+var ARMY_SEG=[["army","#ff5050"],["econ","#4ecb4e"],["defense","#4d8dff"],["other","#e0c33c"],["prod","#8a9096"]];
 var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
   amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1,scoutplane:1};
 /* NO blanket *scout* rule: every scout-icon unit is an armed raider (Dart,
@@ -2039,7 +2051,23 @@ function renderArmy(model,tm){
   (model.teams||[]).forEach(function(team){
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
-    html+='<div class="army-p"><span class="p-nick" style="color:'+teamColor(team)+'">'+
+    /* the value bar: that player's CURRENT army value split into the
+       game-class segments (armyClassOf) + grey in-production metal */
+    var bar=ZkrReplay.armyBarAt(model,team,tm);
+    var bt=bar.army+bar.econ+bar.defense+bar.other+bar.prod;
+    var barHtml="";
+    if(bt>0){
+      var segs="";
+      ARMY_SEG.forEach(function(p){
+        var v=bar[p[0]];if(v<=0)return;
+        segs+='<div class="army-seg" data-vc="'+p[0]+'" style="flex-grow:'+v+
+          ';background:'+p[1]+';color:'+p[1]+'">'+
+          '<span class="army-seg-pct">'+Math.round(v/bt*100)+'%</span>'+
+          '<i class="army-seg-cap"></i></div>';
+      });
+      if(segs)barHtml='<div class="army-bar" style="flex-basis:100%">'+segs+'</div>';
+    }
+    html+='<div class="army-p">'+barHtml+'<span class="p-nick" style="color:'+teamColor(team)+'">'+
       esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
     rows.forEach(function(r){
       /* the 9:11 build pic the selection box shows; a def the game ships
@@ -2072,7 +2100,8 @@ function renderArmy(model,tm){
         });}
       var ch=model._defCH[r.def];
       var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
-      html+='<div class="uarm" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
+      var vc=ZkrReplay.armyClassOf(r.def,r.icon);
+      html+='<div class="uarm" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
         '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+'</span>'+
@@ -2081,6 +2110,20 @@ function renderArmy(model,tm){
     html+="</span></div>";
   });
   el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
+  if(!el._barBound){el._barBound=true;
+    /* hovering a bar segment dims every tile outside its value class;
+       leaving the bar (or hovering anything else) restores full opacity */
+    el.addEventListener("mouseover",function(e){
+      var seg=e.target&&e.target.closest?e.target.closest(".army-seg"):null;
+      var vc=seg?seg.getAttribute("data-vc"):null;
+      el.querySelectorAll(".uarm").forEach(function(t){
+        t.classList[vc&&t.getAttribute("data-vc")!==vc?"add":"remove"]("uarm-dim");
+      });
+    });
+    el.addEventListener("mouseleave",function(){
+      el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
+    });
+  }
   wikiTipHide();
   el.querySelectorAll(".uarm").forEach(function(node){
     node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});

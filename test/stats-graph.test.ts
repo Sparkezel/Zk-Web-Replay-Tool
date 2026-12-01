@@ -62,3 +62,26 @@ test("armyAt: built (alive + finished) and lost per def; exclusions mirror the l
   const early = ZkrReplay.armyAt(model, 0, 30).find((r: { def: string }) => r.def === "tankraider");
   assert.equal(early.lost, 0);
 });
+
+test("armyBarAt + armyClassOf: value split into army/econ/defense/other + grey prod", () => {
+  const model = { units: [
+    unit(1, "tankraider", { metalValue: 300 }),                          // army
+    unit(2, "energysolar", { metalValue: 500, icon: "energy_med" }),     // econ
+    unit(3, "turretgauss", { metalValue: 250, icon: "defense" }),       // defense
+    unit(4, "factorytank", { metalValue: 400, icon: "factank" }),       // other
+    unit(5, "cloakcon", { metalValue: 100, track: { n: 1, t: [2], x: [0.5], y: [0], z: [0.5], hp: [255], bd: [128], fl: [0], sh: [255] } }), // half-built -> prod 50
+    unit(6, "dynassault1_00", { metalValue: 1100, icon: "commander1", morph: true }), // alive morph victim counts (like armyAt)
+    unit(7, "firefly", { metalValue: 5, drone: true, died: 50 }),        // drone: excluded
+    unit(8, "tankraider", { metalValue: 300, t: 1 }),                    // other team: excluded
+  ] };
+  const bar = ZkrReplay.armyBarAt(model as never, 0, 100);
+  assert.equal(bar.army, 300, "the raider only - commanders classify as other");
+  assert.equal(bar.econ, 500);
+  assert.equal(bar.defense, 250);
+  assert.equal(bar.other, 400 + 1100, "factory + the alive mid-morph commander");
+  assert.ok(Math.abs(bar.prod - 100*128/255) < 1e-9, "half-built con: invested fraction of its value");
+  assert.equal(ZkrReplay.armyClassOf("x", "defenseaa"), "defense");
+  assert.equal(ZkrReplay.armyClassOf("energysolar", "energy_med"), "econ");
+  assert.equal(ZkrReplay.armyClassOf("cloakcon", "builder"), "other");
+  assert.equal(ZkrReplay.armyClassOf("tankraider", "tankraider"), "army");
+});

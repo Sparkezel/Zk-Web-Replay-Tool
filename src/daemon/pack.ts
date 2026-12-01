@@ -330,7 +330,7 @@ function encodeStartboxes(snap: SnapshotData): Uint8Array | null {
 function encodeUnitDefs(snap: SnapshotData): Uint8Array {
   const rows = [...snap.unitDefs.values()]
     .sort((a, b) => a.defID - b.defID)
-    .map((d) => [d.defID, d.name, d.metalCost ?? -1, d.health ?? -1, d.canMove === undefined ? -1 : d.canMove ? 1 : 0, d.iconType ?? "", d.humanName ?? "", d.cloakRadius ?? -1, d.shieldRadius ?? -1, d.shieldPower ?? -1, d.antiNukeCoverage ?? -1]);
+    .map((d) => [d.defID, d.name, d.metalCost ?? -1, d.health ?? -1, d.canMove === undefined ? -1 : d.canMove ? 1 : 0, d.iconType ?? "", d.humanName ?? "", d.cloakRadius ?? -1, d.shieldRadius ?? -1, d.shieldPower ?? -1, d.antiNukeCoverage ?? -1]);
   return jsonSection({ schema: 1, units: rows });
 }
 

@@ -67,6 +67,12 @@
    *  iconType (Spring icons are reliable well past per-fallback heuristics):
    *  econ = production & storage (energy icons, mex, pylon), other = factories, pads,
    *  builders, radar, jammers and commanders, everything else = combat. */
+  /* NOTE: the game ships NO arm/econ/defence category sets - UnitDefs
+     carries only the `category` bitmask string ("LAND SMALL TOOFAST"),
+     and nothing in the game reads .categories (measured across units/
+     and all Lua). The army bar therefore classifies from the game's own
+     iconType via armyClassOf (same source of truth as unitValueClass);
+     a recorded-classes UDEF column would always be empty. */
   function unitValueClass(defName, iconType) {
     const ic = String(iconType || defName || "").toLowerCase();
     const nm = String(defName || "").toLowerCase();
@@ -2669,6 +2675,50 @@
     return [...agg.values()].sort((a, b) => b.built - a.built || b.lost - a.lost || a.name.localeCompare(b.name));
   }
 
+  /** the army bar's segments at tm: VALUE of one player's finished army
+   *  split by the game's own class (army/econ/defense/other) plus the grey
+   *  in-production part (invested metal of unfinished frames). Lost units
+   *  are gone from the bar — it is the army the player owns right now. */
+  /** 4-way class for the army value bar (army/econ/defense/other), from the
+   *  game's own iconType: defense = the 11 defense* icons (turrets, AA,
+   *  shields, torp emplacements - ZK has no other defence marker), then the
+   *  same econ/other rules as unitValueClass; everything else = army. */
+  function armyClassOf(defName, iconType) {
+    const ic = String(iconType || defName || "").toLowerCase();
+    const nm = String(defName || "").toLowerCase();
+    if (ic.indexOf("defense") === 0) return "defense";
+    if (ic.indexOf("energy") === 0 || ic === "mex" || ic === "storage" ||
+        ic === "pylon" || nm.indexOf("energy") === 0) return "econ";
+    if (ic.indexOf("fac") === 0 || ic.indexOf("pad") === 0 || ic === "builder" ||
+        ic === "staticbuilder" || ic === "radar" || ic === "advradar" ||
+        ic.indexOf("jammer") !== -1 || ic.indexOf("commander") === 0 ||
+        ic === "none" || /factory|gantry|hub/.test(nm)) return "other";
+    return "army";
+  }
+  /** the army bar's segments at tm: VALUE of one player's finished army
+   *  split by the 4-way class (armyClassOf) plus the grey in-production
+   *  part (invested metal of unfinished frames). Mid-morph commanders
+   *  count like armyAt does - the victim IS the same commander until its
+   *  morph completes. Lost units are gone - it is the army owned right
+   *  now. */
+  function armyBarAt(model, team, tm) {
+    const cls = { army: 0, econ: 0, defense: 0, other: 0, prod: 0 };
+    for (const u of model.units) {
+      if (u.t !== team) continue;
+      if (u.drone || u.launched) continue;
+      const born = u.born ?? 0, died = u.died ?? -1;
+      if (born > tm || (died > 0 && died <= tm)) continue;
+      const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;
+      const bd = tr && tr.bd !== undefined ? tr.bd : 1;
+      /* metalValue is -1 for unresolvable defs and undefined in light
+         fixtures - both read as 0, never NaN */
+      const v = Math.max(0, u.metalValue ?? 0);
+      if (bd < 1) cls.prod += v * bd;
+      else cls[armyClassOf(u.def, u.icon)] += v;
+    }
+    return cls;
+  }
+
   global.ZkrReplay = {
     parse, artifactToModel, trackAt, pathAt, mapFitRect, setUnitPicBase, unitPicFor,
     /* resolves a def to its unit-pic FILE key (commander stages -> their
@@ -2684,6 +2734,6 @@
     commLevelOfDef, commValueOfDef, COMM_MORPH_BASE_COSTS,
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
-    engAt, stockAt, dmgAt, ecoAt, armyAt, ECO_FIELDS,
+    engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, armyClassOf, unitValueClass, ECO_FIELDS,
   };
 })(typeof window !== "undefined" ? window : globalThis);
