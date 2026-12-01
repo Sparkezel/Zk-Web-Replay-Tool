@@ -260,7 +260,6 @@
 
   <div class="head">
     <h1 id="battleTitle">[A] Teams All Welcome #1</h1>
-    <span class="badge win">Winner: Team 1</span>
     <span class="badge">Casual</span>
     <span class="badge">8 players</span>
   </div>
@@ -2917,8 +2916,8 @@ function showArtifact(a){
   document.getElementById("infoGame").textContent=model.meta.game;
   document.getElementById("infoEngine").textContent=model.meta.engine;
   document.getElementById("infoDur").textContent=Math.max(1,Math.round(model.END/60))+" minutes";
-  var badge=document.querySelector(".head .badge.win");
-  if(badge&&model.winnerLabel)badge.textContent="Winner: "+model.winnerLabel;
+  /* spoiler policy: the header's winner badge stays hidden for now;
+     a refined awards readout can fill this spot in a future PR */
   document.getElementById("simState").textContent="artifact: ready · "+a.sections.map(function(s){return s.id}).join(" · ");
 }
 
