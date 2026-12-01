@@ -198,10 +198,10 @@ test("viewer model recovers winner, gameover and interpolated positions", async 
 test("allyteam palettes: fixed 16-colour sides (azure-violet ally vs warm enemy, no green)", () => {
   /* two fixed 16-colour lists picked from the game's colorblind config:
      ally side = azure -> violet (light then dark wave), opening on the
-     bright blue promoted from the old dark-navy slot 12 (the demoted
-     azure sits at slot 12); enemy side = warm reds/oranges (+ pastel
-     rose/pink/orchid accents) opening on true red; the demoted orange
-     sits at slot 6 */
+     medium blue with the brighter blue at slot 4 (the demoted azure
+     sits at slot 12, slot 13 a mid violet); enemy side = warm
+     reds/oranges (+ pastel rose/pink/orchid accents) opening on true
+     red; the demoted orange sits at slot 6 */
   const hex = (c: string) => {
     const m = /^#([0-9a-f]{6})$/.exec(c!)!;
     return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
@@ -221,11 +221,13 @@ test("allyteam palettes: fixed 16-colour sides (azure-violet ally vs warm enemy,
     const lights = list.map(light);
     assert.ok(Math.min(...lights) >= 20, "never near-black");
   }
-  assert.equal(ZkrReplay.TEAL16![0], "#7575ff", "ally side opens on bright blue");
+  assert.equal(ZkrReplay.TEAL16![0], "#474cf5", "ally side opens on the medium blue");
+  assert.equal(ZkrReplay.TEAL16![3], "#7575ff", "the brighter blue sits at slot 4");
   assert.equal(ZkrReplay.WARM16![0], "#d90000", "enemy side opens on true red");
   assert.equal(ZkrReplay.TEAL16![5], "#9c47f5");
   assert.equal(ZkrReplay.WARM16![5], "#ff931f", "the demoted orange sits at slot 6");
   assert.equal(ZkrReplay.TEAL16![11], "#47d2f5", "the demoted azure sits at slot 12");
+  assert.notEqual(ZkrReplay.TEAL16![12], ZkrReplay.TEAL16![10], "slot 13 distinct from slot 11");
   // teammates map onto distinct palette slots via teamMeta idx
   const a = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 0, n: 3 } })!;
   const b = ZkrReplay.teamColor(0, { 0: { ally: 0, idx: 1, n: 3 } })!;
