@@ -160,6 +160,14 @@
   .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch}
   .eco canvas{width:100%;height:440px;background:#14181a;border:1px solid var(--line);border-radius:4px}
   .eco .eco-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  /* the metric popup: settings-menu style - one click switches the
+     category */
+  .eco-pop-wrap{position:relative}
+  .eco-pop{display:none;position:absolute;top:36px;left:0;z-index:9;min-width:150px;
+    background:rgba(20,24,26,.97);border:1px solid var(--line);border-radius:6px;padding:6px}
+  .eco-pop.open{display:block}
+  .eco-item{display:block;padding:6px 10px;border-radius:4px;font-size:12px;color:#c4ccd1;cursor:pointer}
+  .eco-item:hover{background:#1d2225;color:#fff}
   /* per-player army rows: unit pics with the alive count badged INSIDE
      the icon's bottom-right, white on a 1px black border */
   .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
@@ -351,7 +359,10 @@
         <h2>Economy over time</h2>
         <div class="bd eco">
           <div class="eco-head">
-            <select id="ecoMetric" style="font-size:12px"></select>
+            <span class="eco-pop-wrap">
+              <button class="btn ghost" id="ecoMetricBtn" style="font-size:12px;padding:4px 12px">Metal produced ▾</button>
+              <div id="ecoMetricMenu" class="eco-pop"></div>
+            </span>
             <label class="chip" style="white-space:nowrap"><input type="checkbox" id="ecoMerged"> merged</label>
             <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
           </div>
@@ -1977,9 +1988,13 @@ var ECO_METRICS = [
   ["unitsProduced", "Units produced"], ["unitsDied", "Units died"], ["unitsKilled", "Units killed"],
 ];
 var ECO_MERGED = false; /* one summed line per ALLYTEAM instead of one per player */
-var ECO_TEAM = -1; /* isolated player (-1 = all lines at full strength):
+var ECO_METRIC = "metalProduced"; /* the popup list sets this directly */
+var ECO_SEL = {}; /* MULTI-selected players (empty = all lines at full strength):
    a legend-nick click isolates, clicking again (or a fresh model) resets */
-function ecoMetricName(){var s=document.getElementById("ecoMetric");return s?s.value:"metalProduced";}
+function ecoMetricName(){return ECO_METRIC||"metalProduced";}
+/* selection helpers: empty set = everything highlighted */
+function ecoSelAny(){return Object.keys(ECO_SEL).length>0;}
+function ecoSelOn(team){return team!==undefined&&ECO_SEL[team]===1;}
 var ec=document.getElementById("eco"),ex=ec.getContext("2d");
 /* the bitmap tracks the CSS box (the intrinsic 760 px fixed bitmap would
    stretch-blur on wide panels and never matched a resized window) */
@@ -2062,7 +2077,7 @@ function drawEco(model,tm){
   series.forEach(function(s){
     /* isolation: the highlighted player's line reads full strength, the
        others dim to context (never hidden - the shape stays visible) */
-    var hl=ECO_TEAM<0||s.team===undefined||ECO_TEAM===s.team;
+    var hl=!ecoSelAny()||s.team===undefined||ecoSelOn(s.team);
     ex.globalAlpha=hl?1:.16;
     ex.strokeStyle=s.col;ex.lineWidth=hl?1.8:1.2;ex.beginPath();
     s.pts.forEach(function(p){
@@ -2079,7 +2094,7 @@ function drawEco(model,tm){
   ex.moveTo(probeX,0);ex.lineTo(probeX,ec.height);ex.stroke();
   series.forEach(function(s){
     if(!s.pts.length)return;
-    var hl=ECO_TEAM<0||s.team===undefined||ECO_TEAM===s.team;
+    var hl=!ecoSelAny()||s.team===undefined||ecoSelOn(s.team);
     ex.globalAlpha=hl?1:.16;
     var v=ZkrReplay.ecoAt({series:(function(){var o={};o[fld]=s.pts;return o})()},fld,tm);
     var py=ec.height-4-(ec.height-10)*(v/mx);
@@ -2092,7 +2107,8 @@ function drawEco(model,tm){
 function renderEcoReadout(model,tm,fld){
   var el=document.getElementById("ecoProbe");if(!el)return;
   if(!model.ecoAll||!model.ecoAll.length){el.textContent="";return;}
-  var t=(model.ecoAll.filter(function(x){return x.team===ECO_TEAM})[0])||model.ecoAll[0];
+  var sel=Object.keys(ECO_SEL);
+  var t=(sel.length&&model.ecoAll.filter(function(x){return ECO_SEL[x.team]===1;})[0])||model.ecoAll[0];
   var parts=[];
   [["metalProduced","metal"],["metalUsed","used"],["metalExcess","excess"],
    ["damageDealt","dmg"],["unitsProduced","prod"],["unitsDied","died"],["unitsKilled","killed"]]
@@ -2129,7 +2145,7 @@ function renderEcoReadout(model,tm,fld){
         var dy=Math.abs((e.clientY-rect.top)*(ec.height/rect.height)-py);
         if(dy<bd){bd=dy;best=ts.team;}
       });
-      if(best!==null){ECO_TEAM=best;renderEcoLegend(MODEL);}
+      if(best!==null){if(ECO_SEL[best])delete ECO_SEL[best];else ECO_SEL[best]=1;renderEcoLegend(MODEL);}
     }
     drawFrame();
   }
@@ -2405,15 +2421,30 @@ function wikiTipMove(ev){
 /* the metric + team selectors: metrics are static, teams populate on
    every model install (roster knows the real labels) */
 function initEcoControls(model){
-  ECO_TEAM=-1; /* a replay switch clears any isolation */
+  ECO_SEL={}; /* a replay switch clears every selection */
   var mg=document.getElementById("ecoMerged");
   if(mg&&!mg._bound){mg._bound=true;mg.onchange=function(){ECO_MERGED=mg.checked;ex._ecoBucket=-1;renderEcoLegend(MODEL);drawFrame();};}
-  var ms=document.getElementById("ecoMetric");
-  if(ms&&ms.options&&!ms.options.length){
-    ECO_METRICS.forEach(function(m){
-      var o=document.createElement("option");o.value=m[0];o.textContent=m[1];ms.appendChild(o);
+  /* the metric PICKER is a popup list (settings-menu style): one click
+     switches the category - the old <select> needed open + pick; the
+     button carries the current metric's name */
+  var mBtn=document.getElementById("ecoMetricBtn"),mMenu=document.getElementById("ecoMetricMenu");
+  if(mBtn&&mMenu&&!mMenu._built){
+    mMenu._built=true;
+    mMenu.innerHTML=ECO_METRICS.map(function(m){
+      return '<span class="eco-item" data-m="'+m[0]+'">'+m[1]+'</span>';
+    }).join("");
+    mMenu.querySelectorAll(".eco-item").forEach(function(it){
+      it.onclick=function(e){
+        ECO_METRIC=it.getAttribute("data-m");
+        mBtn.textContent=it.textContent+" ▾";
+        mMenu.classList.remove("open");
+        ex._ecoBucket=-1;drawFrame();e.stopPropagation();
+      };
     });
-    ms.onchange=function(){ex._ecoBucket=-1;drawFrame();};
+    mBtn.onclick=function(e){mMenu.classList.toggle("open");e.stopPropagation();};
+    document.addEventListener("click",function(e){
+      if(mMenu.classList.contains("open")&&!mMenu.contains(e.target))mMenu.classList.remove("open");
+    });
   }
   /* the player legend replaces the old team dropdown: clicking a nick
      ISOLATES that player's line (click again to un-isolate) */
@@ -2435,13 +2466,15 @@ function renderEcoLegend(model){
     return;
   }
   lg.innerHTML=(model.teams||[]).map(function(team){
-    return '<span class="lg-chip'+(ECO_TEAM===team?" lg-active":"")+
-      '" onclick="ecoHighlight('+team+')" title="click to isolate this player\u2019s line">'+
+    return '<span class="lg-chip'+(ECO_SEL[team]===1?" lg-active":"")+
+      '" onclick="ecoHighlight('+team+')" title="click to toggle this player\u2019s line">'+
       '<i style="background:'+teamColor(team)+'"></i>'+esc(teamLabelOf(model,team))+'</span>';
   }).join("");
 }
 function ecoHighlight(team){
-  ECO_TEAM=(ECO_TEAM===team)?-1:team;
+  /* multi-select: every chip toggles independently; an empty selection
+     returns every line to full strength */
+  if(ECO_SEL[team])delete ECO_SEL[team];else ECO_SEL[team]=1;
   ex._ecoBucket=-1;
   renderEcoLegend(MODEL);
   drawFrame();
