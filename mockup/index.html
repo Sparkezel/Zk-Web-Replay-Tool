@@ -2288,8 +2288,10 @@ function armyBlkHtml(model,team,tm){
       var bigBc="",smallBc="";
       if(r.nb>0){
         var deg=Math.round((r.bp||0)*360);
-        if(r.built>0)smallBc='<i class="bc-pie" title="'+r.nb+' building" style="background:conic-gradient(#ffd21f '+deg+'deg,#26303a 0deg)"></i>';
-        else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(#ffd21f '+deg+'deg,rgba(38,48,58,.30) 0deg)"></i>';
+        /* translucent-white fill instead of solid yellow: the pie reads
+           as a completion sweep without shouting */
+        if(r.built>0)smallBc='<i class="bc-pie" title="'+r.nb+' building" style="background:conic-gradient(rgba(255,255,255,.75) '+deg+'deg,rgba(38,48,58,.45) 0deg)"></i>';
+        else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(rgba(255,255,255,.55) '+deg+'deg,rgba(38,48,58,.18) 0deg)"></i>';
       }
       html+='<div class="uarm" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
