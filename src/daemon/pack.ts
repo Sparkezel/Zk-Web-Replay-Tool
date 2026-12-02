@@ -432,6 +432,47 @@ function encodeAwards(snap: SnapshotData): Uint8Array {
   return out;
 }
 
+/**
+ * `GAWD` v1 — synced award-point flow (award-tap gadget): the game's own
+ * GG.Awards.AddAwardPoints accumulation per (awardType, team), trimmed at
+ * pack time to the TOP 3 TEAMS per category (by final cumulative), so the
+ * raw 15-second poll stream is dropped but the leaderboard survives.
+ * "vet" carries the best dead-unit experience per team (ZK's vet metric).
+ *
+ *   u32 numRecords
+ *   repeat: u8 type (AWARD_TAP_TYPES index), u8 team, f32 cum
+ */
+function encodeAwardTap(snap: SnapshotData): Uint8Array {
+  const byKey = new Map<string, { type: number; team: number; cum: number }>();
+  for (const r of snap.gawd ?? []) {
+    if (r.team < 0 || r.team > 255) continue;
+    // rows arrive oldest-first; the last row per (type, team) is final
+    byKey.set(r.type + ":" + r.team, { type: r.type, team: r.team, cum: r.cum });
+  }
+  const byType = new Map<number, Array<{ team: number; cum: number }>>();
+  for (const row of byKey.values()) {
+    const list = byType.get(row.type) ?? [];
+    list.push({ team: row.team, cum: row.cum });
+    byType.set(row.type, list);
+  }
+  const kept: Array<{ type: number; team: number; cum: number }> = [];
+  for (const [type, list] of byType) {
+    list.sort((a, b) => b.cum - a.cum || a.team - b.team);
+    for (const row of list.slice(0, 3)) kept.push({ type, team: row.team, cum: row.cum });
+  }
+  kept.sort((a, b) => a.type - b.type || b.cum - a.cum || a.team - b.team);
+  const out = new Uint8Array(4 + kept.length * 6);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, kept.length, true);
+  let o = 4;
+  for (const r of kept) {
+    dv.setUint8(o, r.type); o += 1;
+    dv.setUint8(o, r.team); o += 1;
+    dv.setFloat32(o, r.cum, true); o += 4;
+  }
+  return out;
+}
+
 const PROJ_CLASS_NAME: Record<number, string> = {
   0: "dropped", 1: "beam", 2: "artillery", 3: "nuke", 4: "missile", 5: "interceptor",
 };
@@ -519,6 +560,11 @@ export function buildZkrFromResim(snap: SnapshotData, opts: PackOptions = {}): U
   // reclaim); absent on artifacts recorded before the widget's awd rows
   if ((snap.awd?.length ?? 0) > 0) {
     secs.push({ id: SECTION.AWARDS, version: 1, payload: encodeAwards(snap), codec });
+  }
+  // synced award-point flow (slow/disarm/terra/rezz/vet top-3 leaderboards);
+  // absent on games recorded without the award-tap gadget in the chain
+  if ((snap.gawd?.length ?? 0) > 0) {
+    secs.push({ id: SECTION.AWARD_TAP, version: 1, payload: encodeAwardTap(snap), codec });
   }
   // commanded targets of sent strategic missiles — absent until the
   // resim that grew the widget's ptgt lines; harmless to skip when empty

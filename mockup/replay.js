@@ -26,6 +26,13 @@
   const PROJ_CLASS_NAME = ["dropped", "beam", "artillery", "nuke", "missile", "interceptor"];
   const LINK_OPEN_SENTINEL = 0xffffffff;
   const STARTBOX_FADE_SEC = 30;
+  /* ZK award categories in pack order (GAWD u8 type ids) — mirrors
+     events.ts AWARD_TAP_TYPES and the game's award_descs.lua */
+  const AWARD_TAP_TYPE_NAMES = [
+    "pwn", "navy", "air", "nux", "shell", "fire", "emp", "slow", "disarm", "t3",
+    "cap", "share", "terra", "reclaim", "rezz", "vet", "ouch", "kam", "comm",
+    "mex", "mexkill", "rage", "head", "dragon", "heart", "sweeper",
+  ];
   /* every field the demo's team-stat stream carries - the eco graph's
      metric selector and the probe readout pick from these */
   const ECO_FIELDS = ["metalProduced", "metalUsed", "metalExcess", "energyProduced",
@@ -765,6 +772,18 @@
     return { records: { n, team, field, t, cum } };
   }
 
+  function decodeGawd(dv) {
+    const n = dv.getUint32(0, true);
+    const type = new Uint8Array(n), team = new Uint8Array(n), cum = new Float32Array(n);
+    let o = 4;
+    for (let i = 0; i < n; i++) {
+      type[i] = dv.getUint8(o, true); o += 1;
+      team[i] = dv.getUint8(o, true); o += 1;
+      cum[i] = dv.getFloat32(o, true); o += 4;
+    }
+    return { records: { n, type, team, cum } };
+  }
+
   async function parse(buf) {
     const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     if (u8.length < 4 || u8[0] !== 0x5a || u8[1] !== 0x4b || u8[2] !== 0x52) {
@@ -821,6 +840,7 @@
       stock: raw["STCK"] ? decodeStock(new DataView(raw["STCK"].buffer, raw["STCK"].byteOffset, raw["STCK"].byteLength)) : null,
       dmg: raw["DMG"] ? decodeDmg(new DataView(raw["DMG"].buffer, raw["DMG"].byteOffset, raw["DMG"].byteLength)) : null,
       awd: raw["AWDS"] ? decodeAwd(new DataView(raw["AWDS"].buffer, raw["AWDS"].byteOffset, raw["AWDS"].byteLength)) : null,
+      gawd: raw["GAWD"] ? decodeGawd(new DataView(raw["GAWD"].buffer, raw["GAWD"].byteOffset, raw["GAWD"].byteLength)) : null,
     };
   }
 
@@ -2703,6 +2723,21 @@
          powerhouse / attrition ace / executioner); the page reveals the
          panel only past gameOverTm to keep the winner a secret */
       awards,
+      /* synced award-point flow (GAWD section, award-tap gadget): the game's
+         own accumulator trimmed to the top 3 teams per category — carries
+         slow/disarm/terra/rezz/vet, which the unsynced widget cannot see.
+         awardTop = { [category]: [{team, cum}...] }, no UI yet */
+      awardTop: (() => {
+        const out = {};
+        const g = artifact.gawd ? artifact.gawd.records : null;
+        if (!g) return out;
+        for (let i = 0; i < g.n; i++) {
+          const name = AWARD_TAP_TYPE_NAMES[g.type[i]];
+          if (name === undefined) continue;
+          (out[name] = out[name] || []).push({ team: g.team[i], cum: g.cum[i] });
+        }
+        return out;
+      })(),
       startPolys,
       teamNames, teamMeta, allyNames, players, chatData,
       votes, metalSpots,

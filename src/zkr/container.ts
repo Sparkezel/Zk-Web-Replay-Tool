@@ -59,6 +59,7 @@ export const SECTION = {
   STOCKPILE: "STCK",
   DAMAGE: "DMG",
   AWARDS: "AWDS",
+  AWARD_TAP: "GAWD",
   CHAT: "CHAT",
   MAPDRAW: "DRAW",
   MACRO: "MACR",
