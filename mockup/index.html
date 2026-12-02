@@ -626,6 +626,10 @@ function antiAllyColor(model,ally,fallbackTeam){
   ps.sort(function(a,b){return (b.elo||0)-(a.elo||0);});
   return teamColorStr(ps.length?ps[0].team:(fallbackTeam!==undefined?fallbackTeam:ally));
 }
+/* the neutral (gaia) side fights on no side (teamMeta.ally -1): it must
+   never land in a battle column, the comparison HUD or the merged eco
+   graph - those are player-side stats only */
+function isGaiaTeam(model,t){var mt=model&&model.teamMeta&&model.teamMeta[t];return !!(mt&&mt.gaia);}
 /* which side a team fights on (teamMeta carries ally per team; teams with
    no meta fall back to their own number) */
 function allyOfTeam(model,t){
@@ -2053,6 +2057,7 @@ function drawEco(model,tm){
          player-isolation highlight does not apply */
       var byAlly={};
       eco.forEach(function(t){
+        if(isGaiaTeam(model,t.team))return;
         var a=allyOfTeam(model,t.team);(byAlly[a]=byAlly[a]||[]).push(t);
       });
       Object.keys(byAlly).map(Number).sort(function(a,b){return a-b;}).forEach(function(a){
@@ -2187,7 +2192,7 @@ function renderArmy(model,tm){
      allyteam: allyteam 0 (green) fills the LEFT column, allyteam 1 (red)
      the RIGHT - the section sits under the wide map, so both halves have
      room; further allyteams (FFA) keep alternating sides */
-  var teams=(model.teams||[]).slice().sort(function(a,b){return a-b;});
+  var teams=(model.teams||[]).filter(function(t){return !isGaiaTeam(model,t);}).sort(function(a,b){return a-b;});
   var cols=[[],[]];
   teams.forEach(function(t){cols[allyOfTeam(model,t)%2].push(t);});
   /* row-aligned sides: player i of team 1 sits in the SAME grid row as
@@ -2244,7 +2249,7 @@ function updateCmpHud(model,tm){
   var sig=Math.floor(tm*2)+":"+model.units.length;
   if(el._sig===sig)return;el._sig=sig;
   var sides=[[],[]];
-  (model.teams||[]).forEach(function(t){sides[allyOfTeam(model,t)%2].push(t);});
+  (model.teams||[]).forEach(function(t){if(isGaiaTeam(model,t))return;sides[allyOfTeam(model,t)%2].push(t);});
   if(!sides[0].length||!sides[1].length){el.innerHTML="";return;}
   var ecoByTeam={};
   (model.ecoAll||[]).forEach(function(x){ecoByTeam[x.team]=x.series||{};});
@@ -2484,7 +2489,7 @@ function renderEcoLegend(model){
   if(ECO_MERGED){
     /* merged mode: one chip per ALLYTEAM, side colours, no isolation */
     var allies=[];
-    (model.teams||[]).forEach(function(t){var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
+    (model.teams||[]).forEach(function(t){if(isGaiaTeam(model,t))return;var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
     allies.sort(function(a,b){return a-b;});
     lg.innerHTML=allies.map(function(a){
       return '<span class="lg-chip"><i style="background:'+allyColor(a)+'"></i>'+
