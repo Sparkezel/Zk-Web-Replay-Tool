@@ -823,6 +823,7 @@
       sections,
       meta: json("META"),
       roster: json("ROST"),
+      officialAwards: json("OAWD"),
       startboxesData: json("STBX"),
       metalSpots: json("MESP"),
       unitDefs: json("UDEF"),
@@ -1040,6 +1041,21 @@
       (teamNames[p.team] = teamNames[p.team] || []).push(p.name);
     }
     for (const tm of Object.keys(teamNames)) teamNames[tm] = teamNames[tm].join(" / ");
+    /* the autohost's official awards (OAWD section): the "SPRINGIE:award"
+       commands the game relays at game over — the same list zero-k.info
+       shows on the battle page, including the synced-only categories
+       (slow / disarm / terra / rezz / vet). Each row carries its player's
+       team so the panel can paint it in team colours */
+    const officialAwards = [];
+    for (const a of (artifact.officialAwards || [])) {
+      if (!a || !a.type) continue;
+      const p = rosterPlayers.find((x) => x.name === a.player);
+      officialAwards.push({
+        player: String(a.player || ""), type: String(a.type),
+        name: String(a.name || a.type), message: String(a.message || ""),
+        team: p && p.team !== undefined ? p.team : -1,
+      });
+    }
     const teamAllyteam = new Map();
     for (const t of ((artifact.roster && artifact.roster.teams) || [])) {
       if (t.num !== undefined && t.num >= 0) teamAllyteam.set(t.num, t.allyteam);
@@ -2723,6 +2739,9 @@
          powerhouse / attrition ace / executioner); the page reveals the
          panel only past gameOverTm to keep the winner a secret */
       awards,
+      /* official autohost awards (OAWD), player-resolved with teams;
+         empty on local games that ran without a ZK autohost */
+      officialAwards,
       /* synced award-point flow (GAWD section, award-tap gadget): the game's
          own accumulator trimmed to the top 3 teams per category — carries
          slow/disarm/terra/rezz/vet, which the unsynced widget cannot see.

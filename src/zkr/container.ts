@@ -60,6 +60,7 @@ export const SECTION = {
   DAMAGE: "DMG",
   AWARDS: "AWDS",
   AWARD_TAP: "GAWD",
+  OFFICIAL_AWARDS: "OAWD",
   CHAT: "CHAT",
   MAPDRAW: "DRAW",
   MACRO: "MACR",

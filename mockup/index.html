@@ -831,7 +831,7 @@ function buildArtifactModel(artifact){
     /* neutral team + capture timelines + endgame awards (model-level
        fields the panels below read) */
     gaiaTeam:m.gaiaTeam!==undefined?m.gaiaTeam:-1,teamLog:m.teamLog,
-    gameOverTm:m.gameOverTm!==undefined?m.gameOverTm:-1,awardsData:m.awards||[],
+    gameOverTm:m.gameOverTm!==undefined?m.gameOverTm:-1,awardsData:m.awards||[],officialAwards:m.officialAwards||[],
     chatData:m.chatData||[],
     /* autohost polls (resign/kick/exit) — parsed from relayed chat */
     votes:m.votes||[],
@@ -2532,23 +2532,47 @@ function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitC
    attrition ace / executioner, computed at model build (replay.js) and
    revealed ONLY once playback passes the game-over moment - seeking
    back hides it again, the winner stays a secret until the end */
+/* award chip icon: the game ships a trophy per category (ZK's own
+   LuaRules/Images/awards); our four customs borrow the generic trophies */
+function awardIcon(type){
+  var ICON={handyman:"trophy_bronze",powerhouse:"trophy_silver",
+    attritionAce:"trophy_silvercoin",executioner:"trophy_gold"};
+  return "icons/awards/"+(ICON[type]||("trophy_"+type))+".png";
+}
 function updateAwards(model,tm){
   var panel=document.getElementById("awardsPanel");if(!panel)return;
   var go=model.gameOverTm!==undefined?model.gameOverTm:-1;
+  var official=model.officialAwards||[];
   var list=model.awardsData||[];
-  if(go<0||tm<go||list.length===0){panel.style.display="none";panel._for=null;return;}
+  if(go<0||tm<go||(official.length===0&&list.length===0)){panel.style.display="none";panel._for=null;return;}
   panel.style.display="";
   if(panel._for===model)return;
   panel._for=model;
   var rows={};
-  list.forEach(function(a){(rows[a.team]=rows[a.team]||[]).push(a);});
-  document.getElementById("awardsRow").innerHTML=Object.keys(rows).map(function(t){
+  /* official autohost awards first (the zero-k.info list): every chip
+     carries the game's own trophy icon and message */
+  official.forEach(function(a){(rows[a.team]=rows[a.team]||[]).push(a);});
+  /* computed extras below them: when the official list exists only our
+     custom categories (no server-side counterpart, nothing shows twice);
+     without an autohost the computed list IS the panel, all categories */
+  var showAll=official.length===0;
+  var CUSTOM={handyman:1,powerhouse:1,attritionAce:1,executioner:1};
+  list.forEach(function(a){
+    if(!showAll&&!CUSTOM[a.key])return;
+    (rows[a.team]=rows[a.team]||[]).push({type:a.key,name:a.name,message:a.message});
+  });
+  document.getElementById("awardsRow").innerHTML=Object.keys(rows).sort(function(a,b){return a-b;}).map(function(t){
     var tn=Number(t);
+    /* an award winner the roster cannot name (a Null-AI team): label with
+       the winner's own name instead of a team label */
+    var label=tn<0?esc(rows[t][0].player||"?"):esc(teamLabelOf(model,tn));
     return '<div style="margin:4px 0">'+
-      '<span class="dot" style="background:'+teamColor(tn)+'"></span> '+
-      '<b>'+esc(teamLabelOf(model,tn))+'</b> '+
+      '<span class="dot" style="background:'+(tn<0?"#999":teamColor(tn))+'"></span> '+
+      '<b>'+label+'</b> '+
       rows[t].map(function(a){
-        return '<span class="lg-chip" title="'+esc(a.message)+'" style="cursor:help">'+esc(a.name)+'</span>';
+        return '<span class="lg-chip" title="'+esc(a.message)+'" style="cursor:help">'+
+          '<img src="'+awardIcon(a.type)+'" style="width:14px;height:14px;vertical-align:-2px;margin-right:3px" alt="">'+
+          esc(a.name)+'</span>';
       }).join(" ")+
       '</div>';
   }).join("");

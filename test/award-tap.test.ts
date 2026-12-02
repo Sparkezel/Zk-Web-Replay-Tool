@@ -72,3 +72,55 @@ test("pack: GAWD is absent when nothing was recorded", async () => {
   const model = ZkrReplay.artifactToModel(art);
   assert.deepEqual(model.awardTop, {});
 });
+
+test("demo: SPRINGIE:award extraction anchors on the type+name suffix", async () => {
+  const { extractOfficialAwards } = require("../dist/demo/parse.js");
+  const mk = (rows: string[]) => {
+    const parts = [Uint8Array.from([0x00, 0x01, 0x02])]; // binary junk
+    for (const r of rows) parts.push(Buffer.from("SPRINGIE:award," + r + "\0", "latin1"));
+    return new Uint8Array(Buffer.concat(parts));
+  };
+  const rows = extractOfficialAwards(mk([
+    "hallohallo vet Decorated Veteran, Scalpel, 645% cost made",
+    "hallohallo vet Decorated Veteran, Scalpel, 645% cost made", // dedup
+    "Inactive AI (1) (Null AI) ouch Big Purple Heart, Damage received: 7,747", // spaced player
+    "junk that matches no award",
+  ]));
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], {
+    player: "hallohallo", type: "vet", name: "Decorated Veteran",
+    message: "Scalpel, 645% cost made",
+  });
+  assert.equal(rows[1].player, "Inactive AI (1) (Null AI)");
+  assert.equal(rows[1].type, "ouch");
+  assert.equal(rows[1].name, "Big Purple Heart");
+});
+
+test("pack: OAWD survives the round trip and reaches the model", async () => {
+  const demo = {
+    header: { gameID: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], versionString: "t", unixTime: 0, gameTime: 100, wallclockTime: 0, demoStreamSize: 1 },
+    complete: true,
+    winners: [],
+    roster: {
+      players: [{ name: "hallohallo", elo: 0, level: 0, team: 2, spectator: false, countrycode: "", clan: "", faction: "", admin: false, key: "p0" }],
+      teams: [{ num: 2, allyteam: 1 }], allyteams: [], modoptions: null,
+      gameType: "Zero-K", mapName: "TestMap",
+    },
+    stream: {
+      gameOvers: [], pauses: [], lastModGameTime: 100, chat: [], mapDraws: [],
+      startPlayingFrame: 0, playerLefts: [], teamEvents: [], resigns: [], autoHostEvents: [],
+      startPositions: [], playerNames: [], counts: {},
+    },
+    playerStats: [], teamStats: new Map(),
+    officialAwards: [
+      { player: "hallohallo", type: "vet", name: "Decorated Veteran", message: "Scalpel, 645% cost made" },
+    ],
+  } as never as Parameters<typeof buildZkrFromResim>[1] extends { demo?: infer D } ? D : never;
+  const snap = newSnapshot();
+  const zkr = buildZkrFromResim(snap, { demo });
+  const art = await ZkrReplay.parse(new Uint8Array(Buffer.from(zkr)));
+  const model = ZkrReplay.artifactToModel(art);
+  assert.equal(model.officialAwards.length, 1);
+  assert.equal(model.officialAwards[0].team, 2);
+  assert.equal(model.officialAwards[0].type, "vet");
+});

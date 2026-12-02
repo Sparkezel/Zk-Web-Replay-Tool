@@ -220,6 +220,23 @@ try {
   process.exit(5);
 }
 
+// end-of-game awards check: the panel is spoiler-gated past gameOverTm -
+// seek to the very end and confirm it reveals (display not "none", chips drawn)
+try {
+  const model = globalThis.MODEL;
+  const go = model ? model.gameOverTm : -1;
+  const t = model && model.END > 0 ? model.END : 1520;
+  timelineEl.value = t;
+  if (timelineEl.oninput) timelineEl.oninput.call(timelineEl, { target: { value: t } });
+  const disp = byIdReal("awardsPanel").style.display;
+  const chips = (String(byIdReal("awardsRow").innerHTML || "").match(/lg-chip/g) || []).length;
+  console.log("end-game t=" + t + "s awards: display=" + JSON.stringify(disp),
+    "gameOverTm=" + go, "chips=" + chips);
+} catch (e) {
+  console.error("END-GAME AWARDS CHECK THREW:", e.stack ?? e);
+  process.exit(6);
+}
+
 // healthv2 sweep: exercise the damage-shade branch (damageShade on real team
 // colours + the bounded tint cache) against the real artifact, past real
 // deaths/wreck markers; then restore the v1 default

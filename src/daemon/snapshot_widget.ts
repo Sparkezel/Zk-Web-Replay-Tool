@@ -198,6 +198,14 @@ function emit(json)
   Spring.Echo("ZKR " .. json)
 end
 
+-- the award-tap gadget's dispatch target (synced Script.LuaUI -> this
+-- callin): the gadget only emits when this exists, which keeps it silent
+-- in normal local games where the ZKR widget is never loaded
+function ZkrGawd(json)
+  emit(json)
+end
+widgetHandler:RegisterGlobal("ZkrGawd", ZkrGawd)
+
 -- integer elmo (2-3 bytes shorter per coord than %.3f; the packer quantizes
 -- to u16 anyway) - "null" when the engine returned nothing
 local function ipos(v)

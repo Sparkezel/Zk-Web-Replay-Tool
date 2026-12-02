@@ -21,8 +21,15 @@ export const AWARD_TAP_LUA = `--
 -- ZK Replay Award Tap (read-only): wraps GG.Awards.AddAwardPoints to
 -- record the game's per-team award-point flow (all categories, including
 -- the synced-only slow / disarm / terra / rezz), mirrors ZK's own vet
--- metric (most experienced dead unit, exp * cost > 1000), and echoes
--- sparse ZKR "gawd" rows for the daemon to ingest.
+-- metric (most experienced dead unit, exp * cost > 1000), and relays the
+-- changed rows to the resim's snapshot widget:
+--
+--   synced half:  SendToUnsynced('ZkrGawd', json)
+--   unsynced half (AddSyncAction relay): Script.LuaUI.ZkrGawd(json)
+--   widget (RegisterGlobal'd global):    Spring.Echo('ZKR ' .. json)
+--
+-- The widget is the gate: in a normal local game no ZKR widget is loaded,
+-- Script.LuaUI reports the global absent and nothing is ever emitted.
 --
 function gadget:GetInfo()
   return {
@@ -36,9 +43,9 @@ function gadget:GetInfo()
   }
 end
 
-if not gadgetHandler:IsSyncedCode() then
-  return
-end
+if gadgetHandler:IsSyncedCode() then
+---------------------------------------------------------------------
+---------------------------------------------------------------------
 
 local gaiaTeamID = (Spring.GetGaiaTeamID ~= nil and Spring.GetGaiaTeamID()) or -1
 local acc = {}      -- acc[awardType][teamID] = cumulative points
@@ -72,8 +79,19 @@ end
 local function emitGawd(frame)
   local rows = rowsChanged()
   if #rows == 0 then return end
-  Spring.Echo('ZKR {"t":"gawd","f":' .. frame .. ',"d":[[' ..
-    table.concat(rows, '],[') .. ']]}')
+  -- chunk like the widget's pos rows: the SendToUnsynced relay is a
+  -- console-class channel, ~2 KB per message stays safely under its cap
+  local head = '{"t":"gawd","f":' .. frame .. ',"d":['
+  local i = 1
+  while i <= #rows do
+    local chunk, len = {}, #head + 2
+    while i <= #rows and (len + #rows[i] + 3 < 2000) do
+      chunk[#chunk + 1] = rows[i]
+      len = len + #rows[i] + 3
+      i = i + 1
+    end
+    SendToUnsynced('ZkrGawd', head .. '[' .. table.concat(chunk, '],[') .. ']]}')
+  end
 end
 
 function gadget:GameFrame(f)
@@ -109,5 +127,24 @@ end
 
 function gadget:GameOver()
   emitGawd(Spring.GetGameFrame())
+end
+
+---------------------------------------------------------------------
+---------------------------------------------------------------------
+else -- UNSYNCED: relay the synced tap to the ZKR widget's global
+---------------------------------------------------------------------
+---------------------------------------------------------------------
+
+local function OnZkrGawd(_, json)
+  if not Script.LuaUI['ZkrGawd'] then return end
+  Script.LuaUI.ZkrGawd(json)
+end
+
+function gadget:Initialize()
+  gadgetHandler:AddSyncAction('ZkrGawd', OnZkrGawd)
+end
+
+---------------------------------------------------------------------
+---------------------------------------------------------------------
 end
 `;

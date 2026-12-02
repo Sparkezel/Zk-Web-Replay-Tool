@@ -566,6 +566,12 @@ export function buildZkrFromResim(snap: SnapshotData, opts: PackOptions = {}): U
   if ((snap.gawd?.length ?? 0) > 0) {
     secs.push({ id: SECTION.AWARD_TAP, version: 1, payload: encodeAwardTap(snap), codec });
   }
+  // the autohost's official end-game awards ("SPRINGIE:award" commands the
+  // game relays into the demo stream at game over — the exact list the
+  // zero-k.info battle page shows); empty for local games without a host
+  if (opts.demo && opts.demo.officialAwards.length > 0) {
+    secs.push({ id: SECTION.OFFICIAL_AWARDS, version: 1, payload: utf8(JSON.stringify(opts.demo.officialAwards)), codec });
+  }
   // commanded targets of sent strategic missiles — absent until the
   // resim that grew the widget's ptgt lines; harmless to skip when empty
   const ptgtPayload = encodeProjTargets(snap);
