@@ -354,6 +354,27 @@ function widget:Initialize()
   -- gaia team id: the viewer paints the neutral side in bright grey and
   -- keeps it out of player stats and awards
   emit('{"t":"gaia","g":' .. num(gaiaTeamID) .. '}')
+  -- initial-unit sweep: LuaRules gadgets run before LuaUI, so units they
+  -- create at game start (this demo's mod spawns the whole neutral army in
+  -- its start gadget) never fire UnitCreated here. Emit their spawn rows
+  -- now, or their POS tracks carry no team/defID and the viewer drops them
+  -- as engine helpers (measured on Flats and Forests: 536 neutral units).
+  local units = Spring.GetAllUnits()
+  for i = 1, #units do
+    local uid = units[i]
+    local defID = Spring.GetUnitDefID(uid) or -1
+    if excludedDefIDs[defID] then
+      excludedUnitIDs[uid] = true
+    else
+      maybeUdef(defID)
+      local name = ""
+      if defID > 0 and UnitDefs[defID] ~= nil then name = UnitDefs[defID].name or "" end
+      local x, _, z = Spring.GetUnitPosition(uid)
+      emit('{"t":"spawn","f":' .. Spring.GetGameFrame() .. ',"u":' .. uid ..
+        ',"d":' .. defID .. ',"n":"' .. name .. '","tm":' .. num(Spring.GetUnitTeam(uid)) ..
+        ',"b":-1,"bd":-1,"x":' .. num(x) .. ',"z":' .. num(z) .. '}')
+    end
+  end
 end
 
 function widget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
