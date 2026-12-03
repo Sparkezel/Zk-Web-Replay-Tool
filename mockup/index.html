@@ -303,6 +303,10 @@
             <label class="chip"><input type="checkbox" id="hpv2" checked> healthv2 (colour)</label>
             <label class="chip"><input type="checkbox" id="targets" checked> conflict arrows</label>
             <label class="chip cfg-slide"><input type="range" id="iconScale" min="50" max="220" step="10" value="100"> icon size</label>
+            <!-- our four invented award categories (handyman / powerhouse /
+                 attrition ace / executioner) on the endgame awards card;
+                 ZK's own official + computed awards are always shown -->
+            <label class="chip"><input type="checkbox" id="customAwards"> custom awards</label>
           </div>
         </div>
         <div class="controls">
@@ -2560,15 +2564,22 @@ function awardRowsFor(model){
   var official=model.officialAwards||[];
   var list=model.awardsData||[];
   var top=model.awardTop||{};
+  /* our four invented categories ride on the customAwards toggle (off by
+     default) - ZK's own awards always show */
+  var CUSTOM={handyman:1,powerhouse:1,attritionAce:1,executioner:1};
+  var showCustom=!!document.getElementById("customAwards").checked;
   var rows=[];
   var mk=function(r){return {type:r.type||r.key,name:r.name,msg:r.message||"",team:r.team,who:r.player||null,top:r.top||top[r.type||r.key]||[]};};
   official.forEach(function(a){rows.push(mk(a));});
   if(official.length===0){
-    list.forEach(function(a){rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team}));});
+    list.forEach(function(a){
+      if(CUSTOM[a.key]&&!showCustom)return;
+      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team}));
+    });
   }else{
-    var CUSTOM={handyman:1,powerhouse:1,attritionAce:1,executioner:1};
     list.forEach(function(a){
       if(!CUSTOM[a.key])return;
+      if(!showCustom)return;
       rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team}));
     });
   }
