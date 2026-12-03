@@ -2727,20 +2727,14 @@
       }
     }
     {
-      /* attrition ace: best kill/loss ratio on the ENGINE's counters -
-         the same unitsKilled/unitsDied columns ZK's own stats track (the
-         numbers zero-k.info shows per player), not our value estimate.
-         Any team at ratio >= 1.5 qualifies, INCLUDING zero-loss teams
-         (ratio = Infinity - "killed the most while losing the least");
-         ties break by raw kills */
-      const lastOf = (team, field) => {
-        const s = ecoSeriesByTeam[team];
-        const pts = s ? s.series[field] : null;
-        return pts && pts.length > 0 ? pts[pts.length - 1][1] : 0;
-      };
+      /* attrition ace: best value-killed / value-lost ratio; any team at
+         ratio >= 1.5 qualifies, INCLUDING zero-loss teams (ratio =
+         Infinity - "killed the most value while losing the least");
+         ties break by raw value killed. Full def cost, same semantics
+         as ZK's unitValueKilled */
       const rank = [];
       for (const t of awardTeams) {
-        const k = lastOf(t, "unitsKilled"), l = lastOf(t, "unitsDied");
+        const k = valueKilled[t] || 0, l = valueLost[t] || 0;
         const ratio = l > 0 ? k / l : Infinity;
         if (ratio >= 1.5) rank.push({ team: t, kills: k, losses: l, ratio });
       }
@@ -2749,9 +2743,9 @@
         const w = rank[0];
         awards.push({
           team: w.team, key: "attritionAce", name: "Attrition Ace",
-          message: "Kills/losses: " + w.kills + "/" + w.losses
+          message: "Value killed/lost: " + fmtA(w.kills) + "/" + fmtA(w.losses)
             + " (" + (w.losses > 0 ? w.ratio.toFixed(2) : "no losses") + ")",
-          top: rank.slice(0, 3).map((r) => ({ team: r.team, cum: r.ratio, label: r.kills + "/" + r.losses })),
+          top: rank.slice(0, 3).map((r) => ({ team: r.team, cum: r.ratio, label: fmtA(r.kills) + "/" + fmtA(r.losses) })),
         });
       }
     }
