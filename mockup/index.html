@@ -2561,7 +2561,7 @@ function awardRowsFor(model){
   var list=model.awardsData||[];
   var top=model.awardTop||{};
   var rows=[];
-  var mk=function(r){return {type:r.type||r.key,name:r.name,msg:r.message||"",team:r.team,who:r.player||null,top:top[r.type||r.key]||[]};};
+  var mk=function(r){return {type:r.type||r.key,name:r.name,msg:r.message||"",team:r.team,who:r.player||null,top:r.top||top[r.type||r.key]||[]};};
   official.forEach(function(a){rows.push(mk(a));});
   if(official.length===0){
     list.forEach(function(a){rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team}));});
@@ -2618,16 +2618,26 @@ function drawAwardsOverlay(model,tm){
     if(msg.length>72)msg=msg.slice(0,70)+"…";
     cx.fillText(msg,tx,y0+24*DPR);
     if(r.type!=="vet"&&r.top&&r.top.length>1){
-      var run=[];
-      r.top.forEach(function(t){
-        if(t.team===r.team||run.length>=2)return;
-        run.push((run.length+2)+". "+teamLabelOf(model,t.team)+" "+fmtK(t.cum));
+      /* runner-ups right of the message: rank-numbered medal colours
+         (2 silver, 3 copper - the winner's gold is the trophy above),
+         names dimmed; max two follow-ups, clipped at the card edge */
+      var RANK_COL=["#e8b63f","#b9c3c9","#c98d6b"];
+      var rx2=tx+cx.measureText(msg).width+14*DPR;
+      var shown=0;
+      r.top.forEach(function(t,ti){
+        if(shown>=2)return;
+        if(t.team===r.team)return;
+        var lbl=teamLabelOf(model,t.team)+" "+(t.label||fmtK(t.cum));
+        var rank=ti+1;
+        if(rx2+cx.measureText(rank+". "+lbl).width>bx+bw-pad)return;
+        cx.fillStyle=RANK_COL[rank-1]||"#b9c3c9";
+        cx.fillText(rank+".",rx2,y0+24*DPR);
+        rx2+=cx.measureText(rank+". ").width;
+        cx.fillStyle="#828f96";
+        cx.fillText(lbl,rx2,y0+24*DPR);
+        rx2+=cx.measureText(lbl).width+12*DPR;
+        shown++;
       });
-      if(run.length){
-        var mx=tx+cx.measureText(msg).width+10*DPR;
-        cx.fillStyle="#6f7b83";
-        cx.fillText(run.join("   "),Math.min(mx,bx+bw-pad-120*DPR),y0+24*DPR);
-      }
     }
   });
 }

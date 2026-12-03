@@ -2647,6 +2647,13 @@
       }
       return best !== null ? [best, bv] : null;
     };
+    /* top-n teams of a metric, descending — the runner-up readout on the
+       awards card (winner first, up to two more teams below) */
+    const topTeamsOf = (getVal, labelOf, n = 3) => awardTeams
+      .map((t) => ({ team: t, cum: getVal(t), label: labelOf(t) }))
+      .filter((r) => r.cum > 0)
+      .sort((a, b) => b.cum - a.cum)
+      .slice(0, n);
     /* ZK's damage-family bar: mean RAW damage of the other teams * factor
        (awards.lua compares every damage metric against awardData.pwn) */
     const damageMetric = (key, name, getVal, factor, label) => {
@@ -2691,7 +2698,8 @@
           if (t !== w[0] && awdOf(t, AWD_F.repair) > 0) { sum += awdOf(t, AWD_F.repair); n++; }
         }
         if (w[1] > (n > 0 ? sum / n : 0)) {
-          awards.push({ team: w[0], key: "handyman", name: "Handyman", message: "HP repaired: " + fmtA(w[1]) });
+          awards.push({ team: w[0], key: "handyman", name: "Handyman", message: "HP repaired: " + fmtA(w[1]),
+            top: topTeamsOf((t) => awdOf(t, AWD_F.repair), (t) => fmtA(awdOf(t, AWD_F.repair))) });
         }
       }
     }
@@ -2700,7 +2708,8 @@
          15/s keeps trivial games from awarding it */
       const w = maxTeamOf((t) => peakEnergy(t));
       if (w && w[1] >= 15) {
-        awards.push({ team: w[0], key: "powerhouse", name: "Powerhouse", message: "Peak income: " + fmtA(w[1]) + "/s" });
+        awards.push({ team: w[0], key: "powerhouse", name: "Powerhouse", message: "Peak income: " + fmtA(w[1]) + "/s",
+          top: topTeamsOf((t) => peakEnergy(t), (t) => fmtA(peakEnergy(t)) + "/s") });
       }
     }
     {
@@ -2712,24 +2721,38 @@
           if (t !== w[0] && (valueKilled[t] || 0) > 100) { sum += valueKilled[t]; n++; }
         }
         if (w[1] > (n > 0 ? sum / n : 0)) {
-          awards.push({ team: w[0], key: "executioner", name: "Executioner", message: "Value destroyed: " + fmtA(w[1]) });
+          awards.push({ team: w[0], key: "executioner", name: "Executioner", message: "Value destroyed: " + fmtA(w[1]),
+            top: topTeamsOf((t) => valueKilled[t] || 0, (t) => fmtA(valueKilled[t] || 0)) });
         }
       }
     }
     {
-      /* attrition ace: best value-killed / value-lost ratio; only teams
-         that both dealt (>= 1000) and suffered (>= 500) real loss count,
-         and the ratio must beat 1.5 - a 2:1 trade line */
-      let best = null, bestRatio = 1.5;
+      /* attrition ace: best kill/loss ratio on the ENGINE's counters -
+         the same unitsKilled/unitsDied columns ZK's own stats track (the
+         numbers zero-k.info shows per player), not our value estimate.
+         Any team at ratio >= 1.5 qualifies, INCLUDING zero-loss teams
+         (ratio = Infinity - "killed the most while losing the least");
+         ties break by raw kills */
+      const lastOf = (team, field) => {
+        const s = ecoSeriesByTeam[team];
+        const pts = s ? s.series[field] : null;
+        return pts && pts.length > 0 ? pts[pts.length - 1][1] : 0;
+      };
+      const rank = [];
       for (const t of awardTeams) {
-        const k = valueKilled[t] || 0, l = valueLost[t] || 0;
-        if (k >= 1000 && l >= 500) {
-          const ratio = k / l;
-          if (ratio > bestRatio) { bestRatio = ratio; best = t; }
-        }
+        const k = lastOf(t, "unitsKilled"), l = lastOf(t, "unitsDied");
+        const ratio = l > 0 ? k / l : Infinity;
+        if (ratio >= 1.5) rank.push({ team: t, kills: k, losses: l, ratio });
       }
-      if (best !== null) {
-        awards.push({ team: best, key: "attritionAce", name: "Attrition Ace", message: "Kill/loss ratio: " + bestRatio.toFixed(2) });
+      if (rank.length > 0) {
+        rank.sort((a, b) => (b.ratio - a.ratio) || (b.kills - a.kills));
+        const w = rank[0];
+        awards.push({
+          team: w.team, key: "attritionAce", name: "Attrition Ace",
+          message: "Kills/losses: " + w.kills + "/" + w.losses
+            + " (" + (w.losses > 0 ? w.ratio.toFixed(2) : "no losses") + ")",
+          top: rank.slice(0, 3).map((r) => ({ team: r.team, cum: r.ratio, label: r.kills + "/" + r.losses })),
+        });
       }
     }
 

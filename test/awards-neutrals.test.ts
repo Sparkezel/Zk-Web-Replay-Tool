@@ -100,12 +100,12 @@ function awardsFixture() {
     ] },
     eco: { period: 15, teams: [
       { team: 0, stats: [
-        { frame: 450, damageDealt: 500, damageReceived: 100, energyProduced: 3000, metalProduced: 100 },
-        { frame: 3600, damageDealt: 500, damageReceived: 100, energyProduced: 3000, metalProduced: 220 },
+        { frame: 450, damageDealt: 500, damageReceived: 100, energyProduced: 3000, metalProduced: 100, unitsKilled: 0, unitsDied: 1 },
+        { frame: 3600, damageDealt: 500, damageReceived: 100, energyProduced: 3000, metalProduced: 220, unitsKilled: 1, unitsDied: 3 },
       ] },
       { team: 1, stats: [
-        { frame: 450, damageDealt: 300, damageReceived: 600, energyProduced: 200, metalProduced: 80 },
-        { frame: 3600, damageDealt: 300, damageReceived: 600, energyProduced: 12200, metalProduced: 180 },
+        { frame: 450, damageDealt: 300, damageReceived: 600, energyProduced: 200, metalProduced: 80, unitsKilled: 1, unitsDied: 0 },
+        { frame: 3600, damageDealt: 300, damageReceived: 600, energyProduced: 12200, metalProduced: 180, unitsKilled: 4, unitsDied: 0 },
       ] },
     ] },
     dmg: { records: { n: 2, t: Float32Array.from([20, 110]), team: Uint8Array.from([0, 1]), cum: Float32Array.from([10, 20]), emp: Float32Array.from([0, 800]) } },
@@ -166,9 +166,15 @@ test("model: awards compute from eco/dmg/awds/deaths with ZK's qualification bar
   // executioner: team 1 destroyed the 3 commanders (3 x 1200 = 3600);
   // team 0's only kill is the 400-cost mex
   assert.deepEqual([byKey.executioner.team, byKey.executioner.message], [1, "Value destroyed: 3,600"]);
-  // attrition ace: team 1 killed 3600 and lost 900 (mex 400 + tank 500)
-  // = ratio 4.00; team 0 killed only 400 (under the 1000 eligibility)
-  assert.deepEqual([byKey.attritionAce.team, byKey.attritionAce.message], [1, "Kill/loss ratio: 4.00"]);
+  // attrition ace: ENGINE counters (unitsKilled/unitsDied), not our value
+  // estimate - team 1 killed 4, lost 0: ratio Infinity >= 1.5 qualifies even
+  // with zero losses; team 0's 1/3 = 0.33 does not
+  assert.deepEqual([byKey.attritionAce.team, byKey.attritionAce.message], [1, "Kills/losses: 4/0 (no losses)"]);
+  // runner-up readout: only the qualifier is ranked (team 0 missed the bar)
+  assert.deepEqual(byKey.attritionAce.top, [{ team: 1, cum: Infinity, label: "4/0" }]);
+  // every custom award carries its top-3 for the card's runner-up line
+  assert.ok(byKey.powerhouse.top[0].team === 1 && byKey.powerhouse.top.length >= 1, "powerhouse top ranks teams");
+  assert.ok(byKey.executioner.top[0].team === 1 && byKey.executioner.top.length >= 2, "executioner top ranks both teams");
   // same-team kills and gaia victims never credit (unit 20's death by its
   // own team adds nothing): team 0's value killed stays 400
   assert.ok(!byKey.mexkill, "a single mex kill stays under the floor of 15");
