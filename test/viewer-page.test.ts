@@ -111,7 +111,8 @@ function makeCx(state: { calls: number }): Cx {
       throw new Error("canvas arc() negative radius — IndexSizeError in browsers");
     }
   };
-  const t: Cx = { globalAlpha: 1, lineWidth: 1, setLineDash: nul, strokeStyle: "", fillStyle: "" };
+  const t: Cx = { globalAlpha: 1, lineWidth: 1, setLineDash: nul, strokeStyle: "", fillStyle: "",
+    measureText: (s: unknown) => ({ width: String(s).length * 7 }) };
   return new Proxy(t, {
     get(o, p) { if (p in o) return o[p]; return guard(String(p)); },
     set(o, p, v) { o[p] = v; return true; },

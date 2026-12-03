@@ -680,9 +680,12 @@ local function pollTeamStats(frame)
       -- reclaim: ZK's endgame-graphs gadget publishes per-team cumulative
       -- metal reclaimed as a rules param (awards.lua reads the same one at
       -- game over); nil on maps/mods without the gadget or when the
-      -- spectator cannot see the param - reclaim simply records 0 then
-      local rc = Spring.GetTeamRulesParam ~= nil
-        and tonumber(Spring.GetTeamRulesParam(team, "stats_history_metal_reclaim_current")) or nil
+      -- spectator cannot see the param - reclaim simply records 0 then.
+      -- GetTeamRulesParam returns NO value when the param is unset - read
+      -- it into a local before tonumber() or the zero-argument call throws
+      local rcp = Spring.GetTeamRulesParam ~= nil
+        and Spring.GetTeamRulesParam(team, "stats_history_metal_reclaim_current") or nil
+      local rc = tonumber(rcp)
       if rc ~= nil and rc > 0 then
         local t = clsByTeam[team]
         if t == nil then t = {} clsByTeam[team] = t end
@@ -727,11 +730,18 @@ local function pollTeamStats(frame)
         if Spring.GetTeamRulesParam ~= nil then
           -- ZK's own numbers: the overdrive gadget publishes exactly what
           -- the top bar shows (2 advanced geos = +200/s even when storage
-          -- is full and the engine's produced/income columns throttle)
-          eInc = tonumber(Spring.GetTeamRulesParam(team, "OD_team_energyIncome"))
-          mInc = (tonumber(Spring.GetTeamRulesParam(team, "OD_team_metalBase")) or 0)
-               + (tonumber(Spring.GetTeamRulesParam(team, "OD_team_metalOverdrive")) or 0)
-               + (tonumber(Spring.GetTeamRulesParam(team, "OD_team_metalMisc")) or 0)
+          -- is full and the engine's produced/income columns throttle).
+          -- CAUTION: GetTeamRulesParam returns NO value (not nil) for an
+          -- unset param - feeding the call straight into tonumber() calls
+          -- it with zero arguments ("value expected"), cawidgets then
+          -- removes the widget and the resim captures nothing. Read into a
+          -- local first; tonumber(nil) is a safe nil.
+          local ep = Spring.GetTeamRulesParam(team, "OD_team_energyIncome")
+          local mb = Spring.GetTeamRulesParam(team, "OD_team_metalBase")
+          local mo = Spring.GetTeamRulesParam(team, "OD_team_metalOverdrive")
+          local mm = Spring.GetTeamRulesParam(team, "OD_team_metalMisc")
+          eInc = tonumber(ep)
+          mInc = (tonumber(mb) or 0) + (tonumber(mo) or 0) + (tonumber(mm) or 0)
         end
         if eInc == nil and Spring.GetTeamResources ~= nil then
           -- fallback for mods without overdrive: best the engine offers

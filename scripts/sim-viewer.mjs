@@ -220,18 +220,22 @@ try {
   process.exit(5);
 }
 
-// end-of-game awards check: the panel is spoiler-gated past gameOverTm -
-// seek to the very end and confirm it reveals (display not "none", chips drawn)
+// end-of-game awards check: the awards card is spoiler-gated past gameOverTm -
+// seek to the very end and confirm it reveals (canvas rows drawn via the
+// window.AWARD_ROWS probe the page sets in drawAwardsOverlay)
 try {
   const model = globalThis.MODEL;
   const go = model ? model.gameOverTm : -1;
   const t = model && model.END > 0 ? model.END : 1520;
   timelineEl.value = t;
   if (timelineEl.oninput) timelineEl.oninput.call(timelineEl, { target: { value: t } });
-  const disp = byIdReal("awardsPanel").style.display;
-  const chips = (String(byIdReal("awardsRow").innerHTML || "").match(/lg-chip/g) || []).length;
-  console.log("end-game t=" + t + "s awards: display=" + JSON.stringify(disp),
-    "gameOverTm=" + go, "chips=" + chips);
+  const rows = globalThis.AWARD_ROWS ?? 0;
+  console.log("end-game t=" + t + "s awards: rows=" + rows,
+    "gameOverTm=" + go);
+  if (!(rows > 0)) {
+    console.error("END-GAME AWARDS CHECK FAILED: no award rows drawn at end game");
+    process.exit(6);
+  }
 } catch (e) {
   console.error("END-GAME AWARDS CHECK THREW:", e.stack ?? e);
   process.exit(6);
