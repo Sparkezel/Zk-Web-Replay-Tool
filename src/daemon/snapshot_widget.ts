@@ -673,7 +673,7 @@ local TST_FIELDS = { "metalProduced", "metalUsed", "metalExcess", "energyProduce
   "energyUsed", "energyExcess", "damageDealt", "damageReceived",
   "unitsProduced", "unitsDied", "unitsKilled" }
 local tstNext = {}
-local function pollTeamStats()
+local function pollTeamStats(frame)
   local rows, len = {}, 0
   for _, team in ipairs(Spring.GetTeamList()) do
     if team >= 0 and team ~= gaiaTeamID then
@@ -713,6 +713,33 @@ local function pollTeamStats()
   end
   if #rows > 0 then
     emit('{"t":"tst","p":[' .. table.concat(rows, ",") .. ']}')
+  end
+  -- ENERGY and METAL INCOME (capacity) the way the game's player list shows
+  -- it: the history stream's produced columns are demand-throttled, so a
+  -- fusion idling over full storage records almost nothing there - the
+  -- "powerhouse" award needs the real production rate. Polled every 15 s
+  -- alongside the history batch; one row per non-gaia team.
+  if frame ~= nil then
+    local inc, n = {}, 0
+    for _, team in ipairs(Spring.GetTeamList()) do
+      if team >= 0 and team ~= gaiaTeamID then
+        local eInc, mInc
+        if Spring.GetTeamResources ~= nil then
+          local _, _, _, ei = Spring.GetTeamResources(team, "energy")
+          local _, _, _, mi = Spring.GetTeamResources(team, "metal")
+          eInc, mInc = ei, mi
+        end
+        if eInc ~= nil or mInc ~= nil then
+          n = n + 1
+          inc[n] = "[" .. team .. "," ..
+            string.format("%.1f", tonumber(eInc) or 0) .. "," ..
+            string.format("%.1f", tonumber(mInc) or 0) .. "]"
+        end
+      end
+    end
+    if n > 0 then
+      emit('{"t":"inc","f":' .. frame .. ',"d":[' .. table.concat(inc, ",") .. ']}')
+    end
   end
 end
 
@@ -967,7 +994,7 @@ function widget:GameFrame(frame)
   if frame % 30 == 0 then pollHealths(units, frame) end
   if frame % 30 == 0 then pollDamage(frame) end
   if frame % 30 == 0 then pollAwd(frame) end
-  if frame % 450 == 0 then pollTeamStats() end
+  if frame % 450 == 0 then pollTeamStats(frame) end
   -- pos rows are CHUNKED into several short lines per probe: the engine
   -- hard-caps a single console line near 32 KB, and a large battle with
   -- hundreds of live units blows that cap - the JSON tail gets chopped

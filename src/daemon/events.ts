@@ -90,6 +90,13 @@ export interface TstRecord {
   unitsProduced: number; unitsDied: number; unitsKilled: number;
 }
 
+/** per-team income (production capacity) sample, polled every 15 s:
+ *  e = energy income, m = metal income, straight from
+ *  Spring.GetTeamResources the way the player list shows them */
+export interface IncRecord {
+  team: number; frame: number; e: number; m: number;
+}
+
 /** cumulative value-normalized damage per team, emitted once a second:
  *  raw damage scaled by the victim's cost/health ratio, overkill clamped
  *  to the hp the victim had left; emp tracks paralyzer damage separately */
@@ -240,6 +247,10 @@ export interface SnapshotData {
   gaiaTeam?: number;
   /** per-team economy snapshots, polled every 15 s (widget tst rows) */
   tst?: TstRecord[];
+  /** per-team income (production capacity) samples, polled every 15 s
+   *  (widget inc rows): the history stream's produced columns are
+   *  demand-throttled, the awards need the real rate */
+  inc?: IncRecord[];
   startboxes?: StartboxData;
 }
 
@@ -263,6 +274,7 @@ export function newSnapshot(): SnapshotData {
     awd: [],
     gawd: [],
     tst: [],
+    inc: [],
   };
 }
 
@@ -527,6 +539,17 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
           damageDealt: num(row[8], 0), damageReceived: num(row[9], 0),
           unitsProduced: num(row[10], 0), unitsDied: num(row[11], 0), unitsKilled: num(row[12], 0),
         });
+      }
+      return;
+    }
+    case "inc": {
+      // widget income samples (production capacity, per the player list):
+      // d = [[team, energyIncome, metalIncome], ...] - the produced columns
+      // in tst are demand-throttled and miss idle overproduction
+      const rows = (snap.inc ??= []);
+      for (const row of (ev["d"] ?? []) as Array<[number, number, number]>) {
+        if (!Array.isArray(row) || row.length < 3) continue;
+        rows.push({ team: num(row[0], -1), frame: num(ev["f"], 0), e: num(row[1], 0), m: num(row[2], 0) });
       }
       return;
     }

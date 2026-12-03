@@ -2486,6 +2486,12 @@
       for (const f of ECO_FIELDS) {
         series[f] = t.stats.map((s) => [toPlay(s.frame), s[f] ?? 0]);
       }
+      /* income (production capacity) samples: energyIncome / metalIncome
+         are the player-list rates - the produced columns only count what
+         demand actually drew, so idle overproduction is invisible there */
+      const income = t.income || [];
+      series.energyIncome = income.map((p) => [p[0], p[1] ?? 0]);
+      series.metalIncome = income.map((p) => [p[0], p[2] ?? 0]);
       return { team: t.team, series };
     });
 
@@ -2596,9 +2602,21 @@
         row[ck]++;
       }
     }
-    /* sustained (<= 60 s window) peak energy income per team */
+    /* peak energy income per team: the player-list rate (production
+       CAPACITY - 2 fusions idle over full storage still record 200/s)
+       when income samples exist; older artifacts fall back to the
+       produced-column slope over a <= 60 s window (demand-throttled, so
+       the fallback under-reports overproducers, matching what the
+       engine's history can see) */
     const peakEnergy = (team) => {
-      const pts = ecoSeriesByTeam[team] ? ecoSeriesByTeam[team].series.energyProduced : null;
+      const s = ecoSeriesByTeam[team];
+      const inc = s && s.series.energyIncome;
+      if (inc && inc.length > 0) {
+        let peak = 0;
+        for (const p of inc) if (p[1] > peak) peak = p[1];
+        return peak;
+      }
+      const pts = s ? s.series.energyProduced : null;
       if (!pts || pts.length < 2) return 0;
       let peak = 0;
       for (let i = 0; i < pts.length - 1; i++) {
@@ -2678,7 +2696,7 @@
       }
     }
     {
-      /* powerhouse: highest sustained (<= 60 s) energy income; a floor of
+      /* powerhouse: highest peak energy income (capacity); a floor of
          15/s keeps trivial games from awarding it */
       const w = maxTeamOf((t) => peakEnergy(t));
       if (w && w[1] >= 15) {

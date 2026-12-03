@@ -184,3 +184,15 @@ test("model: awards with no gameover stay empty-armed but never crash", async ()
   assert.equal(m.gameOverTm, -1);
   assert.ok(Array.isArray(m.awards));
 });
+
+test("model: powerhouse prefers income capacity over the throttled produced slope", async () => {
+  const fx = awardsFixture();
+  // income samples (player-list capacity): team 0 peaks at 200/s - the two
+  // fusions idle over full storage, so the produced columns still crawl
+  fx.eco.teams[0].income = [[15, 200, 12], [30, 45, 8]];
+  fx.eco.teams[1].income = [[15, 90, 5]];
+  const m = ZkrReplay.artifactToModel(fx);
+  const byKey: Record<string, { team: number; message: string }> = {};
+  for (const a of m.awards) byKey[a.key] = a as { team: number; message: string };
+  assert.deepEqual([byKey.powerhouse.team, byKey.powerhouse.message], [0, "Peak income: 200/s"]);
+});

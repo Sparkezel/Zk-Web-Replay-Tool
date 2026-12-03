@@ -70,7 +70,11 @@ export function buildMacroSection(demo: ParsedDemo): Uint8Array {
   return utf8(JSON.stringify(out));
 }
 
-export function buildEcoSection(demo: ParsedDemo, live?: ReadonlyArray<{ team: number }>): Uint8Array {
+export function buildEcoSection(
+  demo: ParsedDemo,
+  live?: ReadonlyArray<{ team: number }>,
+  income?: ReadonlyArray<{ team: number; frame: number; e: number; m: number }>,
+): Uint8Array {
   // widget-recorded team stats (tst rows) win: demos finalized by some
   // servers carry ZERO rows in their trailing team-stat block (measured:
   // Otago and Comet Catcher), and the widget's own 15 s poll covers those
@@ -82,8 +86,19 @@ export function buildEcoSection(demo: ParsedDemo, live?: ReadonlyArray<{ team: n
       if (!hist) byTeam.set(team, (hist = []));
       hist.push({ ...fields });
     }
+    // income (production capacity) samples ride along per team: the
+    // produced columns are demand-throttled, the "powerhouse" award
+    // needs the real rate (a fusion idling over full storage still has it)
+    const incByTeam = new Map<number, Array<[number, number, number]>>();
+    for (const r of income ?? []) {
+      let list = incByTeam.get(r.team);
+      if (!list) incByTeam.set(r.team, (list = []));
+      list.push([r.frame / 30, r.e, r.m]);
+    }
     return utf8(JSON.stringify({
-      teams: [...byTeam.entries()].map(([team, stats]) => ({ team, stats })),
+      teams: [...byTeam.entries()].map(([team, stats]) => ({
+        team, stats, income: incByTeam.get(team) ?? [],
+      })),
       period: 15, // the widget polls every 450 frames = 15 s game time
     }));
   }

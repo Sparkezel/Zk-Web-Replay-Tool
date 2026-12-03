@@ -606,7 +606,7 @@ export function buildZkrFromResim(snap: SnapshotData, opts: PackOptions = {}): U
       { id: SECTION.CHAT, version: 1, payload: buildChatSection(opts.demo), codec },
       { id: SECTION.MAPDRAW, version: 1, payload: buildMapDrawSection(opts.demo), codec },
       { id: SECTION.MACRO, version: 1, payload: buildMacroSection(opts.demo), codec },
-      { id: SECTION.ECO, version: 1, payload: buildEcoSection(opts.demo, snap.tst ?? []), codec },
+      { id: SECTION.ECO, version: 1, payload: buildEcoSection(opts.demo, snap.tst ?? [], snap.inc), codec },
       { id: SECTION.PLAYERSTATS, version: 1, payload: buildPlayerStatsSection(opts.demo), codec },
     );
   }
