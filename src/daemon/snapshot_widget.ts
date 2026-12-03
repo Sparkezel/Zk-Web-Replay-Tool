@@ -719,12 +719,22 @@ local function pollTeamStats(frame)
   -- fusion idling over full storage records almost nothing there - the
   -- "powerhouse" award needs the real production rate. Polled every 15 s
   -- alongside the history batch; one row per non-gaia team.
-  if frame ~= nil then
+      if frame ~= nil then
     local inc, n = {}, 0
     for _, team in ipairs(Spring.GetTeamList()) do
       if team >= 0 and team ~= gaiaTeamID then
         local eInc, mInc
-        if Spring.GetTeamResources ~= nil then
+        if Spring.GetTeamRulesParam ~= nil then
+          -- ZK's own numbers: the overdrive gadget publishes exactly what
+          -- the top bar shows (2 advanced geos = +200/s even when storage
+          -- is full and the engine's produced/income columns throttle)
+          eInc = tonumber(Spring.GetTeamRulesParam(team, "OD_team_energyIncome"))
+          mInc = (tonumber(Spring.GetTeamRulesParam(team, "OD_team_metalBase")) or 0)
+               + (tonumber(Spring.GetTeamRulesParam(team, "OD_team_metalOverdrive")) or 0)
+               + (tonumber(Spring.GetTeamRulesParam(team, "OD_team_metalMisc")) or 0)
+        end
+        if eInc == nil and Spring.GetTeamResources ~= nil then
+          -- fallback for mods without overdrive: best the engine offers
           local _, _, _, ei = Spring.GetTeamResources(team, "energy")
           local _, _, _, mi = Spring.GetTeamResources(team, "metal")
           eInc, mInc = ei, mi
