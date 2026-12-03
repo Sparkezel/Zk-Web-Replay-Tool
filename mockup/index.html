@@ -31,7 +31,7 @@
   .badge{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11.5px;background:var(--panel2);border:1px solid var(--line);color:var(--dim)}
   .badge.win{border-color:var(--accent2);color:var(--accent)}
 
-  .grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}
+  .grid{display:grid;grid-template-columns:minmax(420px,1fr) 320px;gap:16px}
   @media(max-width:980px){.grid{grid-template-columns:1fr}}
 
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:16px}
@@ -53,7 +53,11 @@
 
   /* ---- replay stage ---- */
   .stage{position:relative;background:#101416}
-  canvas#replay{display:block;width:100%;height:690px;touch-action:none;-webkit-user-select:none;user-select:none}
+  /* touch-action is managed per-frame by draw(): "pan-y" while the whole
+     map is visible (phones can scroll the page), "none" once zoomed in
+     (the canvas owns the gesture for panning). The min sizes keep the map
+     usable no matter what collapses around it */
+  canvas#replay{display:block;width:100%;height:690px;min-width:320px;min-height:420px;touch-action:pan-y;-webkit-user-select:none;user-select:none}
   .stage .overlay-tl{position:absolute;top:10px;left:12px;font-size:12px;color:#c4ccd1;text-shadow:0 1px 2px #000;background:rgba(0,0,0,.35);padding:4px 10px;border-radius:4px}
   /* the gear menu: all display toggles, stacked vertically, top right of
      the map window; opens/closes on the button */
@@ -973,6 +977,11 @@ function draw(model,tm){profSeg("backdrop");
   cx.fillStyle="#161b1d";cx.fillRect(0,0,Wc,Hc);
   var fit=ZkrReplay.mapFitRect(model.mapW||0,model.mapH||0,Wc,Hc);
   clampView(fit,Wc,Hc);
+  /* at fit zoom the whole map is visible and there is nothing to pan:
+     hand vertical touches back to the page (pan-y) so phones can scroll
+     past the map; any zoom in reclaims the gesture for canvas panning */
+  var ta=(fit.fw*VIEW.z<=Wc&&fit.fh*VIEW.z<=Hc)?"pan-y":"none";
+  if(cv.style.touchAction!==ta)cv.style.touchAction=ta;
   lastFit=fit;
   cx.save();
   cx.translate(fit.ox+VIEW.px,fit.oy+VIEW.py);
