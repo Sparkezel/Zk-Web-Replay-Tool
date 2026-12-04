@@ -230,10 +230,15 @@ try {
   timelineEl.value = t;
   if (timelineEl.oninput) timelineEl.oninput.call(timelineEl, { target: { value: t } });
   const rows = globalThis.AWARD_ROWS ?? 0;
+  const runners = globalThis.AWARD_RUNNERS ?? 0;
   console.log("end-game t=" + t + "s awards: rows=" + rows,
-    "gameOverTm=" + go);
+    "gameOverTm=" + go, "runner-up medals=" + runners);
   if (!(rows > 0)) {
     console.error("END-GAME AWARDS CHECK FAILED: no award rows drawn at end game");
+    process.exit(6);
+  }
+  if (!(runners > 0)) {
+    console.error("END-GAME AWARDS CHECK FAILED: no runner-up medals drawn (custom top-3 dropped?)");
     process.exit(6);
   }
 } catch (e) {

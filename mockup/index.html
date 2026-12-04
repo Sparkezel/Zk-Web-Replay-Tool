@@ -2550,7 +2550,7 @@ function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitC
    LuaRules/Images/awards); our four customs borrow the generic trophies */
 var AWARD_ICON_CACHE={};
 function awardIconImg(type){
-  var ICON={handyman:"trophy_repair",powerhouse:"trophy_silver",
+  var ICON={handyman:"trophy_repair",powerhouse:"trophy_economist",
     attritionAce:"trophy_attrition",executioner:"trophy_executioner",
     /* Future Wars sprites (dev permission granted) */
     assistant:"trophy_assistant",economist:"trophy_economist",missile:"trophy_missile"};
@@ -2582,13 +2582,13 @@ function awardRowsFor(model){
   if(official.length===0){
     list.forEach(function(a){
       if(CUSTOM[a.key]&&!showCustom)return;
-      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team}));
+      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team,top:a.top}));
     });
   }else{
     list.forEach(function(a){
       if(!CUSTOM[a.key])return;
       if(!showCustom)return;
-      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team}));
+      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team,top:a.top}));
     });
   }
   return rows;
@@ -2600,6 +2600,7 @@ function drawAwardsOverlay(model,tm){
   var go=model.gameOverTm!==undefined?model.gameOverTm:-1;
   var rows=awardRowsFor(model);
   window.AWARD_ROWS=rows.length; /* harness probe */
+  window.AWARD_RUNNERS=0; /* runner-up medals drawn this frame */
   if(go<0||tm<go||rows.length===0)return;
   var Wc=cv.width,Hc=cv.height;
   var lh=34*DPR, pad=16*DPR, iw=20*DPR;
@@ -2666,6 +2667,7 @@ function drawAwardsOverlay(model,tm){
         var rank=ti+1;
         if(rx2+MED_R*2+6*DPR+cx.measureText(lbl).width>bx+bw-pad)return;
         drawMedal(rx2+MED_R,y0+24*DPR,rank);
+        window.AWARD_RUNNERS++;
         rx2+=MED_R*2+6*DPR;
         cx.font=(10.5*DPR)+"px system-ui,sans-serif";
         cx.fillStyle="#828f96";
