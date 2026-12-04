@@ -296,6 +296,21 @@ try {
     console.error("ARMY PROBE FAILED: renderPTrack missing");
     process.exit(8);
   }
+  // dead-units toggle ON end-to-end: onchange flips ARMY_DEAD, rebuilds
+  // the grid, red counts + greyed dead-only tiles appear
+  const ad = byIdReal("armyDead");
+  if (ad && typeof ad.onchange === "function") {
+    ad.checked = true;
+    ad.onchange.call(ad);
+    const on = String(byIdReal("armyRows").innerHTML || "");
+    console.log("army dead-on: redCounts=" + (on.match(/class="r"/g) || []).length +
+      " greyTiles=" + (on.match(/uarm-dead/g) || []).length);
+    ad.checked = false;
+    ad.onchange.call(ad);
+  } else {
+    console.error("ARMY PROBE FAILED: armyDead onchange not bound");
+    process.exit(8);
+  }
 } catch (e) {
   console.error("ARMY PROBES THREW:", e.stack ?? e);
   process.exit(8);

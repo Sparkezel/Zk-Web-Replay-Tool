@@ -3220,7 +3220,14 @@ function zoomAt(sx,sy,factor){
     SEL=(best&&bd<=Math.max(16*DPR,14*VIEW.z))?best:null;
     if(!playing)drawFrame();
   });
-  window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
+  window.addEventListener("keydown",function(e){
+    if(e.key!=="Escape")return;
+    SEL=null;
+    /* Escape also disarms the pipette: the crosshair cursor must not
+       survive the keyboard shortcut */
+    if(PT_PICK){PT_PICK=false;cv.style.cursor="";
+      var pk=document.getElementById("ptPick");if(pk)pk.classList.remove("on");}
+  });
 })();
 
 /* hover tracking: the raw device-space pointer position, outside the drag
