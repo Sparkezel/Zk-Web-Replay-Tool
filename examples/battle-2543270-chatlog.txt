@@ -1,0 +1,71 @@
+Chat log (chat, polls and votes only) — /tmp/2543270.sdfz
+Game start (UTC): 2026-11-22 03:54:37  |  duration: 677s
+==============================================================================
+[2026-11-22 03:54:46 UTC | 00:00:09] [team] SnuggleBass (ally 0): I choose: Greg!
+[2026-11-22 03:54:54 UTC | 00:00:17] [team] XNTWASD (ally 1): I choose: Engineer!
+[2026-11-22 03:54:57 UTC | 00:00:20] [team] Fateful_Sword (ally 1): I choose: Sleep!
+[2026-11-22 03:55:11 UTC | 00:00:34] [team] Sub2Pew (ally 0): I choose: Engineer!
+[2026-11-22 03:55:11 UTC | 00:00:34] [team] Fenomen (ally 0): I choose: unbroken faith!
+[2026-11-22 03:55:14 UTC | 00:00:37] [team] ninse (spec): west wins confirmed
+[2026-11-22 03:55:14 UTC | 00:00:37] [team] hungdonkey (ally 0): I choose: Engineer!
+[2026-11-22 03:55:24 UTC | 00:00:47] [team] Sub2Pew (ally 0): SnuggleBass
+[2026-11-22 03:55:30 UTC | 00:00:53] [team] Sub2Pew (ally 0): can u go normal air?
+[2026-11-22 03:55:32 UTC | 00:00:55] [team] Helwor (ally 1): I choose: Edgynerd!
+[2026-11-22 03:55:35 UTC | 00:00:58] [all] hungdonkey (ally 0): taw after this?
+[2026-11-22 03:55:37 UTC | 00:01:00] [team] SnuggleBass (ally 0): naw I'm gs main now 
+[2026-11-22 03:55:52 UTC | 00:01:15] [team] hungdonkey (ally 0): we can go 3 all locust spam?
+[2026-11-22 03:55:54 UTC | 00:01:17] [team] Sub2Pew (ally 0): hm
+[2026-11-22 03:55:57 UTC | 00:01:20] [team] Sub2Pew (ally 0): nQ
+[2026-11-22 03:56:00 UTC | 00:01:23] [team] Sub2Pew (ally 0): noo
+[2026-11-22 03:56:04 UTC | 00:01:27] [team] SnuggleBass (ally 0): nah I'm switching out relatively early 
+[2026-11-22 03:56:14 UTC | 00:01:37] [team] SnuggleBass (ally 0): and they've got a strong air player guarateed
+[2026-11-22 03:56:43 UTC | 00:02:06] [team] Sub2Pew (ally 0): hung
+[2026-11-22 03:56:45 UTC | 00:02:08] [team] Sub2Pew (ally 0): pls no jump
+[2026-11-22 03:56:46 UTC | 00:02:09] [team] hungdonkey (ally 0): ?
+[2026-11-22 03:56:50 UTC | 00:02:13] [team] Aquanim (ally 1): I choose: Dreamweaver!
+[2026-11-22 03:56:53 UTC | 00:02:16] [team] Sub2Pew (ally 0): its very hard to play
+[2026-11-22 03:56:58 UTC | 00:02:21] [team] hungdonkey (ally 0): ouch
+[2026-11-22 03:57:04 UTC | 00:02:27] [team] Sub2Pew (ally 0): g ptank
+[2026-11-22 03:57:04 UTC | 00:02:27] [team] Sub2Pew (ally 0): takn
+[2026-11-22 03:57:05 UTC | 00:02:28] [team] hungdonkey (ally 0): y fweeling
+[2026-11-22 03:57:06 UTC | 00:02:29] [team] Sub2Pew (ally 0): tank
+[2026-11-22 03:57:20 UTC | 00:02:43] [team] Helwor (ally 1): qcouting
+[2026-11-22 03:57:24 UTC | 00:02:47] [team] Sub2Pew (ally 0): nvm
+[2026-11-22 03:57:48 UTC | 00:03:11] [team] Fateful_Sword (ally 1): ah shit
+[2026-11-22 03:57:53 UTC | 00:03:16] [team] Fateful_Sword (ally 1): sub to pew isnt jumps
+[2026-11-22 03:58:08 UTC | 00:03:31] [team] XNTWASD (ally 1): enemy
+[2026-11-22 03:58:10 UTC | 00:03:33] [team] XNTWASD (ally 1): air
+[2026-11-22 03:58:42 UTC | 00:04:05] [team] Aquanim (ally 1): dont overbuild aa i dont think he will make much
+[2026-11-22 03:59:25 UTC | 00:04:48] [team] Sub2Pew (ally 0): 'they have good air we dont
+[2026-11-22 04:00:26 UTC | 00:05:49] [team] Sub2Pew (ally 0): PLS AIR
+[2026-11-22 04:00:27 UTC | 00:05:50] [team] Sub2Pew (ally 0): AA
+[2026-11-22 04:00:28 UTC | 00:05:51] [team] Sub2Pew (ally 0): ON ME
+[2026-11-22 04:00:28 UTC | 00:05:51] [team] Sub2Pew (ally 0): FFS
+[2026-11-22 04:00:53 UTC | 00:06:16] [team] Sub2Pew (ally 0): HELP!
+[2026-11-22 04:01:12 UTC | 00:06:35] [team] Sub2Pew (ally 0): WHERE IS AIR
+[2026-11-22 04:01:14 UTC | 00:06:37] [team] Sub2Pew (ally 0): !kick snuggle
+[2026-11-22 04:01:14 UTC | 00:06:37] [vote-in-progress] Autohost: Poll: Do you want to kick SnuggleBass? [!y=0/3, !n=0/3]
+[2026-11-22 04:01:14 UTC | 00:06:37] [vote-in-progress] Autohost: Poll: Do you want to kick SnuggleBass? [!y=1/3, !n=0/3]
+[2026-11-22 04:01:24 UTC | 00:06:47] [team] Polk091 (spec): LOL
+[2026-11-22 04:01:32 UTC | 00:06:55] [vote] Kaizen (spec): !vote 2
+[2026-11-22 04:01:56 UTC | 00:07:19] [vote] Sub2Pew (ally 0): !vote 1
+[2026-11-22 04:01:56 UTC | 00:07:19] [vote-in-progress] Autohost: Poll: Do you want to kick SnuggleBass? [!y=1/3, !n=0/3]
+[2026-11-22 04:02:04 UTC | 00:07:27] [vote] Sixi (spec): !vote 2
+[2026-11-22 04:02:14 UTC | 00:07:37] [vote-ended] Autohost: Poll: Do you want to kick SnuggleBass? [END:FAILED]
+[2026-11-22 04:03:11 UTC | 00:08:34] [team] XNTWASD (ally 1):  I gave 3 units to Helwor.
+[2026-11-22 04:04:55 UTC | 00:10:18] [team] Sub2Pew (ally 0): omg
+[2026-11-22 04:04:56 UTC | 00:10:19] [team] Sub2Pew (ally 0): air
+[2026-11-22 04:05:02 UTC | 00:10:25] [team] Sub2Pew (ally 0): fukcing trtoll
+[2026-11-22 04:05:04 UTC | 00:10:27] [team] Sub2Pew (ally 0): snuggle
+[2026-11-22 04:05:14 UTC | 00:10:37] [team] Sub2Pew (ally 0): need to make airplant
+[2026-11-22 04:05:17 UTC | 00:10:40] [team] Sub2Pew (ally 0): cuz this lob is so bnad
+[2026-11-22 04:05:39 UTC | 00:11:02] [team] Helwor (ally 1): ty for the imp
+[2026-11-22 04:05:39 UTC | 00:11:02] [all] hungdonkey (ally 0): !poll resign
+[2026-11-22 04:05:39 UTC | 00:11:02] [vote-in-progress] Autohost: Poll: Resign team 1? [!y=0/3, !n=0/3]
+[2026-11-22 04:05:39 UTC | 00:11:02] [vote-in-progress] Autohost: Poll: Resign team 1? [!y=1/3, !n=0/3]
+[2026-11-22 04:05:42 UTC | 00:11:05] [vote] Sub2Pew (ally 0): !vote 1
+[2026-11-22 04:05:42 UTC | 00:11:05] [vote-in-progress] Autohost: Poll: Resign team 1? [!y=2/3, !n=0/3]
+[2026-11-22 04:05:44 UTC | 00:11:07] [vote] Fenomen (ally 0): !vote 1
+[2026-11-22 04:05:44 UTC | 00:11:07] [vote-in-progress] Autohost: Poll: Resign team 1? [!y=3/3, !n=0/3]
+[2026-11-22 04:05:44 UTC | 00:11:07] [vote-ended] Autohost: Poll: Resign team 1? [END:SUCCESS]
+[2026-11-22 04:05:44 UTC | 00:11:07] [all] Autohost: Team 1 resigned

@@ -29,6 +29,7 @@ Only Python 3.8+ stdlib is used.
 import argparse
 import datetime
 import gzip
+import os
 import re
 import struct
 import sys
@@ -323,6 +324,10 @@ def main(argv=None):
     )
     ap.add_argument("replay", nargs="?", help="path to a .sdfz (gzip) or .sdf replay file")
     ap.add_argument("-o", "--out", help="output text file (default: <replay>-chat.txt)")
+    ap.add_argument("--chatlog", nargs="?", const="chatlog.txt", default=None, metavar="PATH",
+                    help="also write a chatlog.txt (default name; next to the output) "
+                         "containing only chat, polls and votes — lobby/autohost "
+                         "relay lines are excluded")
     ap.add_argument("-h", "-help", "--help", action="help",
                     help="show this help message and exit")
     if argv is None:
@@ -346,6 +351,12 @@ def main(argv=None):
     records = format_records(header, players, names, chat)
 
     out_path = args.out or re.sub(r"\.(sdfz|sdf)$", "", args.replay, flags=re.I) + "-chat.txt"
+    chatlog_path = None
+    if args.chatlog:
+        if os.path.dirname(args.chatlog):  # explicit path used as-is
+            chatlog_path = args.chatlog
+        else:  # bare "chatlog.txt" lands next to the main output
+            chatlog_path = os.path.join(os.path.dirname(os.path.abspath(out_path)), args.chatlog)
     with open(out_path, "w", encoding="utf-8") as fh:
         wall = datetime.datetime.fromtimestamp(header.unixTime, datetime.timezone.utc)
         fh.write(f"Chat log — {args.replay}\n")
@@ -359,6 +370,17 @@ def main(argv=None):
         fh.write("=" * 78 + "\n")
         for line in records:
             fh.write(line + "\n")
+    if args.chatlog:
+        chat_only = [l for l in records if "[lobby]" not in l]
+        with open(chatlog_path, "w", encoding="utf-8") as fh:
+            wall = datetime.datetime.fromtimestamp(header.unixTime, datetime.timezone.utc)
+            fh.write(f"Chat log (chat, polls and votes only) — {args.replay}\n")
+            fh.write(f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: "
+                     f"{max(header.gameTime, getattr(header, 'lastModGameTime', 0)):.0f}s\n")
+            fh.write("=" * 78 + "\n")
+            for line in chat_only:
+                fh.write(line + "\n")
+        print(f"wrote {len(chat_only)} chat/poll/vote lines to {chatlog_path}")
     print(f"wrote {len(records)} chat lines to {out_path}")
     _pause_if_interactive()
 
