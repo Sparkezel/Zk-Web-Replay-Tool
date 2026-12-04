@@ -726,7 +726,7 @@ local function pollTeamStats(frame)
     local inc, n = {}, 0
     for _, team in ipairs(Spring.GetTeamList()) do
       if team >= 0 and team ~= gaiaTeamID then
-        local eInc, mInc, moRaw
+        local eInc, mInc, mo, moRaw
         if Spring.GetTeamRulesParam ~= nil then
           -- ZK's own numbers: the overdrive gadget publishes exactly what
           -- the top bar shows (2 advanced geos = +200/s even when storage

@@ -1516,7 +1516,9 @@ function draw(model,tm){profSeg("backdrop");
         });
       }
       model.units.forEach(function(u){
-        if(u.team===model.gaiaTeam||!/^(staticmex|energy)/.test(u.def||""))return;
+        /* build placements: econ structures only - energypylon is an
+           "energy*" def but produces nothing, so it stays excluded */
+        if(u.team===model.gaiaTeam||!/^(staticmex|energy(?!pylon))/.test(u.def||""))return;
         if(!u.posAt)return;
         addPt(u.team,u.born!==undefined?u.born:0,u.posAt(u.born!==undefined?u.born:0));
       });
@@ -2669,19 +2671,20 @@ function awardRowsFor(model){
   var showCustom=!!document.getElementById("customAwards").checked;
   var rows=[];
   var mk=function(r){return {type:r.type||r.key,name:r.name,msg:r.message||"",team:r.team,who:r.player||null,top:r.top||top[r.type||r.key]||[]};};
-  official.forEach(function(a){rows.push(mk(a));});
-  if(official.length===0){
-    list.forEach(function(a){
-      if(CUSTOM[a.key]&&!showCustom)return;
-      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team,top:a.top}));
-    });
-  }else{
-    list.forEach(function(a){
-      if(!CUSTOM[a.key])return;
-      if(!showCustom)return;
-      rows.push(mk({type:a.key,name:a.name,message:a.message,team:a.team,top:a.top}));
-    });
-  }
+  /* official winners by category - computed ZK categories already in the
+     official list must not double-render */
+  var seenOfficial={};
+  official.forEach(function(a){rows.push(mk(a));seenOfficial[a.type||a.key]=1;});
+  /* computed awards ALWAYS contribute: ZK's own categories (except the
+     ones the autohost already announced), and our customs behind their
+     toggle - an artifact with official rows must not hide a computed
+     category the autohost never awarded (e.g. battle7's head) */
+  list.forEach(function(a){
+    var k=a.key||a.type;
+    if(CUSTOM[k]){if(showCustom)rows.push(mk({type:k,name:a.name,message:a.message,team:a.team,top:a.top}));return;}
+    if(official.length>0&&seenOfficial[k])return;
+    rows.push(mk({type:k,name:a.name,message:a.message,team:a.team,top:a.top}));
+  });
   return rows;
 }
 /* the awards render ON THE MAP, a centered card over the battle, revealed
@@ -2690,9 +2693,11 @@ function awardRowsFor(model){
 function drawAwardsOverlay(model,tm){
   var go=model.gameOverTm!==undefined?model.gameOverTm:-1;
   var rows=awardRowsFor(model);
-  window.AWARD_ROWS=rows.length; /* harness probe */
-  window.AWARD_RUNNERS=0; /* runner-up medals drawn this frame */
   if(go<0||tm<go||rows.length===0)return;
+  /* harness probes - set only when the card actually DRAWS (past the
+     spoiler gate): they measure rendering, not availability */
+  window.AWARD_ROWS=rows.length;
+  window.AWARD_RUNNERS=0; /* runner-up medals drawn this frame */
   var Wc=cv.width,Hc=cv.height;
   var lh=34*DPR, pad=16*DPR, iw=20*DPR;
   var bw=Math.min(Wc-32*DPR,(rows.length>8?580:470)*DPR);

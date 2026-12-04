@@ -2808,11 +2808,22 @@
          integrated and divided by the game length. Capacity, not the
          engine's produced counter: overproduced energy feeds overdrive,
          so a full-storage grid undercounts in "produced" - the award
-         must see every generator, idle or not. Wind generators average
-         1.2 x mid-strength (ZK's default wind walks 0..2.5 uniformly,
-         and none of our maps override it) = 1.5 e/s per mill */
-      const ENERGY_MAKE = { energysolar: 2, energywind: 1.5, energygeo: 25,
-        energyheavygeo: 100, energyfusion: 35, energysingu: 225 };
+         must see every generator, idle or not.
+         Values from the game data (units/*.lua energyMake): solar 2,
+         geo 25, advgeo 100, fusion 35, singularity 225, commanders 6
+         (neebcomm 2), all scaled by the energymult modoption when the
+         host set one (battle5's demo runs x5). Wind: the mill gadget
+         fully replaces the def's energyMake - windMin=0, windMax=2.5,
+         strength uniform, windEnergy = (2.5-c)*myMin + c -> 1.25 e/s
+         average on flat ground (1.25..1.75 on hills) */
+      const EM_BASE = { energysolar: 2, energywind: 1.25, energygeo: 25,
+        energyheavygeo: 100, energyfusion: 35, energysingu: 225,
+        armcom1: 6, benzcom1: 6, commrecon1: 6, commsupport1: 6,
+        corcom1: 6, cremcom1: 6, neebcomm: 2 };
+      const emult = Math.max(1, Number((artifact.roster && artifact.roster.modoptions
+        && artifact.roster.modoptions.energymult) || 1) || 1);
+      const ENERGY_MAKE = {};
+      for (const k of Object.keys(EM_BASE)) ENERGY_MAKE[k] = EM_BASE[k] * emult;
       const capEnd = gameOverFrame >= 0 ? gameOverFrame / 30 : (() => {
         let last = 0;
         for (const t of awardTeams) {
@@ -2825,7 +2836,10 @@
       const capDur = capEnd > 0 ? capEnd : 1;
       const capInt = {};
       for (const u of units) {
-        const mk = ENERGY_MAKE[u.def];
+        /* dynamic commanders (dynXX<N>_) derive from the 6-e/s chassis
+           defs and carry commLevel; neebcomm keeps its own 2 */
+        let mk = ENERGY_MAKE[u.def];
+        if (mk === undefined && u.commLevel !== undefined) mk = 6 * emult;
         if (!mk) continue;
         const b = u.born !== undefined ? u.born : 0;
         const d = u.died > 0 ? u.died : capEnd;
