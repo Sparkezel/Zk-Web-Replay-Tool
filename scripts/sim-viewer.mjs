@@ -319,8 +319,10 @@ try {
     console.log("tracker probes: blocks=" +
       (ptHtml.match(/class="army-blk/g) || []).length +
       " pics=" + pics + " compactTiles=" + cmpTiles +
+      " playerX=" + (ptHtml.match(/class="p-x"/g) || []).length +
       " wide(800px)=", byIdReal("ptBody").classList.contains("pt-wide"),
-      "grip=", /id="ptGrip"/.test(html));
+      "grip=", /id="ptGrip"/.test(html),
+      "statsGear=", /id="cmpGear"/.test(html) && /id="cmpRowsMenu"/.test(html));
   } else {
     console.error("ARMY PROBE FAILED: renderPTrack missing");
     process.exit(8);
