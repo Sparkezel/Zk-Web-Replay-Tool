@@ -132,6 +132,14 @@
     background-size:10% 100%}
   .cfg-btn{position:absolute;top:10px;right:12px;z-index:6;width:32px;height:30px;border-radius:4px;
     border:1px solid var(--line);background:rgba(20,24,26,.8);color:#c4ccd1;font-size:15px;cursor:pointer;line-height:1}
+  /* the loading veil: z above every stage overlay (menu 6, tracker 7),
+     blocks map interaction until the new game is actually ready */
+  .load-veil{position:absolute;inset:0;z-index:20;background:rgba(13,17,20,.96);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+    color:#c4ccd1;font-size:13px;letter-spacing:.4px}
+  .load-spin{width:34px;height:34px;border-radius:50%;border:3px solid #2c3438;
+    border-top-color:#4d9663;animation:loadspin 1s linear infinite}
+  @keyframes loadspin{to{transform:rotate(360deg)}}
   .cfg-btn:hover{background:#1d2225;color:#fff}
   .cfg-menu{position:absolute;top:46px;right:12px;z-index:6;display:none;flex-direction:column;gap:8px;
     background:rgba(20,24,26,.95);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:170px}
@@ -382,6 +390,15 @@
         <h2>Animated Battle Replay</h2>
         <div class="stage">
           <canvas id="replay" width="1180" height="460"></canvas>
+          <!-- the loading veil: covers the stage from the moment a replay
+               switch starts until the new artifact, its map image and its
+               icons are all ready - the old game must never be seen
+               running on the new map's backdrop, and the first visible
+               frame must have its icons (no blank dots) -->
+          <div id="loadVeil" class="load-veil" style="display:none">
+            <div class="load-spin"></div>
+            <div id="loadVeilTxt">Loading…</div>
+          </div>
           <div id="victory" class="victory">
             <div class="big">Team 1 wins</div>
             <div class="sub">allyTeam 0 · 25:16 game time</div>
@@ -3844,19 +3861,75 @@ function showArtifact(a){
 
 /* load one catalog entry; a failed fetch on a NON-default replay keeps the
    currently loaded one on screen (no synthetic takeover) */
+
+/* ---- the loading veil + asset preload ------------------------------------
+   replay switches used to show the OLD game's units running on the NEW
+   map (the map png usually arrives before the artifact parses) and the
+   first frames of a fresh game drew blank dots while its unit pics and
+   radar icons were still in flight. The veil covers the stage from the
+   first moment of a switch; the preloader warms every pic/icon cache
+   the model references and settles (loaded OR failed, 5 s straggler
+   cap) before the veil lifts. Tokens keep an abandoned switch's
+   settle callback from lifting a newer veil */
+var VEIL_TOK=0;
+function veilShow(txt){
+  var v=document.getElementById("loadVeil");if(!v)return ++VEIL_TOK;
+  var t=document.getElementById("loadVeilTxt");if(t)t.textContent=txt||"";
+  v.style.display="flex";
+  return ++VEIL_TOK;
+}
+function veilHide(tok){
+  if(tok!==undefined&&tok!==VEIL_TOK)return; /* a newer switch owns the veil */
+  var v=document.getElementById("loadVeil");if(v)v.style.display="none";
+}
+function preloadModelAssets(model,done){
+  var pending=0,settled=false,t0=Date.now();
+  function fin(){if(!settled&&pending<=0){settled=true;if(done)done();}}
+  function watch(im){
+    if(!im||!im.src)return;
+    if(im.complete||im.naturalWidth>0)return; /* cached/already in */
+    pending++;
+    var ok=false;
+    function settle(){if(!ok){ok=true;pending--;fin();}}
+    if(typeof im.addEventListener==="function"){
+      im.addEventListener("load",settle);
+      im.addEventListener("error",settle);
+      setTimeout(settle,5000); /* a lost asset never wedges the veil */
+    }else{
+      /* listener-less hosts (the test harness's Image stubs) get a
+         short poll instead of waiting out the 5 s cap */
+      (function poll(){
+        if(ok||im.complete||im.naturalWidth>0||Date.now()-t0>500){settle();return;}
+        setTimeout(poll,50);
+      })();
+    }
+  }
+  var defs={},icons={};
+  (model.units||[]).forEach(function(u){if(u.def)defs[u.def]=1;if(u.icon)icons[u.icon]=1;});
+  Object.keys(defs).forEach(function(d){watch(ZkrReplay.unitPicFor(d));});
+  Object.keys(icons).forEach(function(ic){watch(ZkrReplay.iconFor(ic));});
+  watch(mapImg);
+  fin(); /* everything already cached -> immediate */
+}
 function loadReplay(idx){
   if(idx<0||idx>=REPLAYS.length)return;
   curReplay=REPLAYS[idx];
+  var tok=veilShow("Loading "+(curReplay.label||curReplay.art)+"…");
   mapImg.src=curReplay.art.replace(/\.zkr$/i,"")+".map.png";
   loadArtifact(curReplay.art).then(function(a){
     var m=ZkrReplay.artifactToModel(a);
     if(!m.hasUnits){
       installModel(buildSyntheticModel());
       document.getElementById("simState").textContent=curReplay.art+" has no unit tracks \u2014 resim with the engine for full animation; synthetic preview";
+      veilHide(tok);
       return;
     }
     showArtifact(a);
+    /* the veil lifts when the pics/icons settled: the first frame the
+       user sees carries its art (no blank dots) */
+    preloadModelAssets(MODEL,function(){veilHide(tok);});
   }).catch(function(){
+    veilHide(tok);
     if(MODEL){
       document.getElementById("simState").textContent=curReplay.art+" not found \u2014 keep the previous replay, resim to produce it";
       return;

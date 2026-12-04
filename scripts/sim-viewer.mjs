@@ -378,6 +378,20 @@ try {
   process.exit(9);
 }
 
+// the loading veil: the harness's Image stubs have no load listeners, so
+// the preloader's short poll settles them; the page's poll timers only
+// run once this script's synchronous drive yields, so wait past the
+// 500 ms cap before reading the veil state
+try {
+  await new Promise((r) => setTimeout(r, 700));
+  const veil = byIdReal("loadVeil");
+  console.log("veil probes: hidden=" + (veil.style.display === "none") +
+    " txt=" + JSON.stringify(byIdReal("loadVeilTxt").textContent));
+} catch (e) {
+  console.error("VEIL PROBE THREW:", e.stack ?? e);
+  process.exit(10);
+}
+
 // ZKR_PROFILE=1: rank the page's own PROF segments over a burst of frames at
 // the current position - PROF.agg holds the last >=700 ms profiling window,
 // which is exactly the hotspot list we want for the perf pass
