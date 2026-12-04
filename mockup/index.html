@@ -1523,7 +1523,11 @@ function draw(model,tm){profSeg("backdrop");
       for(var ct in byTeam)byTeam[ct].sort(function(a,b){return a.t-b.t});
       model._cursorPts=byTeam;
     }
-    var CUR_GLIDE=0.7, CUR_STALE=9;
+    /* smooth motion: each team keeps its last DRAWN position and eases
+       toward the newest click target every frame - rapid clicks chain
+       instead of teleporting back, and seeks (big tm jumps) snap */
+    if(!model._cursorState)model._cursorState={};
+    var CUR_STALE=9, CUR_EASE=5.5;
     for(var cteam in model._cursorPts){
       var pts=model._cursorPts[cteam];
       if(pts.length<2)continue;
@@ -1531,16 +1535,20 @@ function draw(model,tm){profSeg("backdrop");
       while(lo<hi){var mid=(lo+hi)>>1;if(pts[mid].t<=tm)lo=mid+1;else hi=mid;}
       var idx=lo-1;
       if(idx<1)continue;
-      var cur=pts[idx],prev=pts[idx-1];
+      var cur=pts[idx];
       var age=tm-cur.t;
       if(age>CUR_STALE)continue;
       window.CURSOR_N++;
-      var prog=Math.min(1,age/CUR_GLIDE);
-      var cxp=prev.x+(cur.x-prev.x)*prog, cyp=prev.y+(cur.y-prev.y)*prog;
+      var st=model._cursorState[cteam]||(model._cursorState[cteam]={x:cur.x,y:cur.y,t:tm});
+      if(Math.abs(tm-st.t)>1.5){st.x=cur.x;st.y=cur.y;st.t=tm;} /* seek: snap */
+      else{
+        var k=1-Math.exp(-(tm-st.t)*CUR_EASE);
+        st.x+=(cur.x-st.x)*k;st.y+=(cur.y-st.y)*k;st.t=tm;
+      }
       var alpha=age>CUR_STALE-3?(CUR_STALE-age)/3:1;
       var col=teamColor(cteam);
       cx.save();
-      cx.translate(cxp*W,cyp*H);
+      cx.translate(st.x*W,st.y*H);
       cx.scale(DPR,DPR);
       /* OS-pointer silhouette */
       cx.beginPath();
@@ -1551,10 +1559,23 @@ function draw(model,tm){profSeg("backdrop");
       cx.strokeStyle="rgba(10,12,14,"+(.7*alpha)+")";
       cx.lineWidth=1;
       cx.fill();cx.stroke();
+      /* the player's nick beneath the pointer */
+      var nick=teamLabelOf(model,cteam);
+      if(nick){
+        cx.font="bold "+(10)+"px system-ui,sans-serif";
+        cx.textAlign="left";
+        cx.textBaseline="top";
+        cx.strokeStyle="rgba(10,12,14,"+(.75*alpha)+")";
+        cx.lineWidth=2.5;
+        cx.strokeText(nick,13,20);
+        cx.fillStyle="rgba("+col+","+(.95*alpha)+")";
+        cx.fillText(nick,13,20);
+        cx.textBaseline="middle";
+      }
       /* the click itself: a short ring at the exact target */
-      if(age<CUR_GLIDE){
-        cx.beginPath();cx.arc(cur.x*W-cxp*W,cur.y*H-cyp*H,3.5,0,7);
-        cx.strokeStyle="rgba("+col+","+(.5*(1-age/CUR_GLIDE))+")";
+      if(age<0.7){
+        cx.beginPath();cx.arc((cur.x-st.x)*W/DPR,(cur.y-st.y)*H/DPR,3.5,0,7);
+        cx.strokeStyle="rgba("+col+","+(.5*(1-age/0.7))+")";
         cx.stroke();
       }
       cx.restore();
