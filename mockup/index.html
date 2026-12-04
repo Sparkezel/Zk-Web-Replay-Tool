@@ -163,17 +163,19 @@
      auto = intrinsic 760) could never shrink and fell outside its box
      on narrow windows. The graph is BIG - map-sized, one line per
      team/player - so every line of a 20-team game fits readably */
-  .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+  .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch;position:relative}
   .eco canvas{width:100%;height:440px;background:#14181a;border:1px solid var(--line);border-radius:4px}
   .eco .eco-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  /* the metric popup: settings-menu style - one click switches the
-     category */
-  .eco-pop-wrap{position:relative}
-  .eco-pop{display:none;position:absolute;top:36px;left:0;z-index:9;min-width:150px;
-    background:rgba(20,24,26,.97);border:1px solid var(--line);border-radius:6px;padding:6px}
-  .eco-pop.open{display:block}
-  .eco-item{display:block;padding:6px 10px;border-radius:4px;font-size:12px;color:#c4ccd1;cursor:pointer}
-  .eco-item:hover{background:#1d2225;color:#fff}
+  /* the metric strip is part of the graph: flat chips, one click = switch */
+  .eco-tabs{display:flex;flex-wrap:wrap;gap:5px}
+  .eco-tab{padding:4px 10px;border-radius:10px;font-size:11.5px;color:#c4ccd1;cursor:pointer;
+    background:#1a1f22;border:1px solid var(--line);white-space:nowrap}
+  .eco-tab:hover{color:#fff;border-color:#3a444a}
+  .eco-tab.on{background:#263135;color:#fff;border-color:#4d9663}
+  /* hover probe: absolute panel inside the eco box, never interactive */
+  .eco-tip{display:none;position:absolute;z-index:9;pointer-events:none;max-width:280px;
+    background:rgba(12,15,17,.94);border:1px solid rgba(255,255,255,.15);border-radius:5px;
+    padding:7px 9px;font-size:11.5px;color:#e8ecef;line-height:1.55;box-shadow:0 3px 12px rgba(0,0,0,.4)}
   /* per-player army rows: unit pics with the alive count badged INSIDE
      the icon's bottom-right, white on a 1px black border */
   .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
@@ -371,15 +373,17 @@
         <h2>Economy over time</h2>
         <div class="bd eco">
           <div class="eco-head">
-            <span class="eco-pop-wrap">
-              <button class="btn ghost" id="ecoMetricBtn" style="font-size:12px;padding:4px 12px">Metal produced ▾</button>
-              <div id="ecoMetricMenu" class="eco-pop"></div>
-            </span>
             <label class="chip" style="white-space:nowrap"><input type="checkbox" id="ecoMerged"> merged</label>
             <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
           </div>
           <canvas id="eco" width="760" height="56" style="cursor:crosshair"></canvas>
+          <!-- the metric strip belongs to the graph itself: one click, one
+               switch - the old popup needed open + pick -->
+          <div id="ecoTabs" class="eco-tabs"></div>
           <div class="legend" id="ecoLegend"></div>
+          <!-- hover probe: values of the highlighted players at the mouse's
+               time, following the cursor while it stays on the graph -->
+          <div id="ecoTip" class="eco-tip"></div>
         </div>
       </div>
 
@@ -907,7 +911,7 @@ function profSeg(n){
   if(PROF.seg!==null){
     var a=PROF.agg[PROF.seg]||(PROF.agg[PROF.seg]={s:0,m:0,n:0});
     var d=t-PROF.t;
-    a.s+=d;
+    a.s+=d;a.n++;
     if(d>a.m)a.m=d;
   }
   PROF.seg=n;PROF.t=t;
@@ -917,11 +921,11 @@ function profDone(){
   if(PROF.seg!==null){
     var a=PROF.agg[PROF.seg]||(PROF.agg[PROF.seg]={s:0,m:0,n:0});
     var d=t-PROF.t;
-    a.s+=d;if(d>a.m)a.m=d;
+    a.s+=d;a.n++;if(d>a.m)a.m=d;
   }
   var ta=PROF.agg["frame total"]||(PROF.agg["frame total"]={s:0,m:0,n:0});
   var td=t-PROF.t0;
-  ta.s+=td;if(td>ta.m)ta.m=td;
+  ta.s+=td;ta.n++;if(td>ta.m)ta.m=td;
   PROF.seg=null;
 }
 function profUI(){
@@ -2125,6 +2129,20 @@ var ECO_METRIC = "metalProduced"; /* the popup list sets this directly */
 var ECO_SEL = {}; /* MULTI-selected players (empty = all lines at full strength):
    a legend-nick click isolates, clicking again (or a fresh model) resets */
 function ecoMetricName(){return ECO_METRIC||"metalProduced";}
+function ecoMetricLabel(){
+  var fld=ecoMetricName();
+  for(var i=0;i<ECO_METRICS.length;i++)if(ECO_METRICS[i][0]===fld)return ECO_METRICS[i][1];
+  return fld;
+}
+/* the tab strip's active chip follows ECO_METRIC (also after a model
+   switch re-runs initEcoControls) */
+function syncEcoTabs(){
+  var mTabs=document.getElementById("ecoTabs");if(!mTabs)return;
+  var fld=ecoMetricName();
+  mTabs.querySelectorAll(".eco-tab").forEach(function(it){
+    it.classList.toggle("on",it.getAttribute("data-m")===fld);
+  });
+}
 /* selection helpers: empty set = everything highlighted */
 function ecoSelAny(){return Object.keys(ECO_SEL).length>0;}
 function ecoSelOn(team){return team!==undefined&&ECO_SEL[team]===1;}
@@ -2236,6 +2254,32 @@ function drawEco(model,tm){
     ex.beginPath();ex.arc(probeX,Math.max(3,Math.min(ec.height-3,py)),hl?3.5:2.5,0,7);ex.fill();
     ex.globalAlpha=1;
   });
+  /* tip-of-track readout: each line's CURRENT value printed right of its
+     probe dot, so the numbers at the replay's playhead are always on
+     screen to contrast against the hover probe. Highlighted lines first,
+     collision-skipped (12 px) so a crowded field stays legible */
+  if(probeX<ec.width-64){
+    var labs=[];
+    series.forEach(function(s){
+      if(!s.pts.length)return;
+      var hl=!ecoSelAny()||s.team===undefined||ecoSelOn(s.team);
+      var v=ZkrReplay.ecoAt({series:(function(){var o={};o[fld]=s.pts;return o})()},fld,tm);
+      if(!(v>0))return;
+      var py=Math.max(6,Math.min(ec.height-6,ec.height-4-(ec.height-10)*(v/mx)));
+      labs.push({py:py,v:v,col:s.col,hl:hl});
+    });
+    labs.sort(function(a,b){return (b.hl?1:0)-(a.hl?1:0)||b.v-a.v;});
+    ex.font="10.5px system-ui,sans-serif";ex.textAlign="left";ex.textBaseline="middle";
+    var lastY=-1e9;
+    labs.forEach(function(L){
+      if(Math.abs(L.py-lastY)<12)return;
+      lastY=L.py;
+      ex.globalAlpha=L.hl?1:.35;
+      ex.fillStyle=L.col;
+      ex.fillText(fmtStat(L.v),probeX+6,L.py);
+      ex.globalAlpha=1;
+    });
+  }
   renderEcoReadout(model,tm,fld);
 }
 function renderEcoReadout(model,tm,fld){
@@ -2258,35 +2302,81 @@ function renderEcoReadout(model,tm,fld){
    a click near a line selects that team for the readout + army table */
 (function(){
   var seeking=false;
+  function hideTip(){var tip=document.getElementById("ecoTip");if(tip)tip.style.display="none";}
   function seekAt(e){
     if(!MODEL)return;
     var rect=ec.getBoundingClientRect();
     var fx=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
     t=fx*MODEL.END;
     document.getElementById("timeline").value=Math.min(t,MODEL.END);
-    /* clicking NEAR a line reselects that team — global y-max, same as
-       the draw, so the 12 px tolerance lands where the lines really are */
-    var fld=ecoMetricName();
-    var gmax=1e-9;
-    (MODEL.ecoAll||[]).forEach(function(ts){
-      (ts.series[fld]||[]).forEach(function(p){if(p[1]>gmax)gmax=p[1]});
-    });
-    if(gmax>1e-9){
-      var best=null,bd=12;
-      (MODEL.ecoAll||[]).forEach(function(ts){
-        var v=ZkrReplay.ecoAt(ts,fld,t);
-        var py=ec.height-4-(ec.height-10)*(v/gmax);
-        var dy=Math.abs((e.clientY-rect.top)*(ec.height/rect.height)-py);
-        if(dy<bd){bd=dy;best=ts.team;}
-      });
-      if(best!==null){if(ECO_SEL[best])delete ECO_SEL[best];else ECO_SEL[best]=1;renderEcoLegend(MODEL);}
-    }
     drawFrame();
   }
-  ec.addEventListener("pointerdown",function(e){seeking=true;seekAt(e);});
-  ec.addEventListener("pointermove",function(e){if(seeking)seekAt(e);});
+  /* hover probe: the highlighted players' values at the time under the
+     cursor (top values when nobody is isolated). Pure overlay - the graph
+     is click-safe, seeking never toggles a player; toggling lives on the
+     legend chips only */
+  function hoverAt(e){
+    var tip=document.getElementById("ecoTip");
+    if(!tip||!MODEL||!modelHasEco(MODEL)){if(tip)tip.style.display="none";return;}
+    var rect=ec.getBoundingClientRect();
+    var fx=(e.clientX-rect.left)/rect.width;
+    if(fx<0||fx>1){tip.style.display="none";return;}
+    var th=Math.min(MODEL.END,Math.max(0,fx*MODEL.END));
+    var rows=ecoHoverRows(MODEL,ecoMetricName(),th);
+    if(!rows.length){tip.style.display="none";return;}
+    var html='<div style="color:#98a2a9;margin-bottom:2px">'+fmt(th)+' · '+esc(ecoMetricLabel())+'</div>';
+    rows.forEach(function(r){
+      html+='<div><span style="color:'+r.col+'">●</span> '+esc(r.name)+': <b>'+fmtStat(r.v)+'</b></div>';
+    });
+    tip.innerHTML=html;
+    tip.style.display="block";
+    var box=tip.parentElement.getBoundingClientRect();
+    var lx=e.clientX-box.left+14,ly=e.clientY-box.top+12;
+    tip.style.left=Math.max(4,Math.min(lx,box.width-tip.offsetWidth-6))+"px";
+    tip.style.top=Math.max(4,Math.min(ly,box.height-tip.offsetHeight-6))+"px";
+  }
+  ec.addEventListener("pointerdown",function(e){seeking=true;hideTip();seekAt(e);});
+  ec.addEventListener("pointermove",function(e){if(seeking)seekAt(e);else hoverAt(e);});
+  ec.addEventListener("pointerleave",hideTip);
   window.addEventListener("pointerup",function(){seeking=false;});
 })();
+function modelHasEco(model){return !!(model.ecoAll&&model.ecoAll.length)||((model.ecoPts||[]).length>0);}
+/* rows for the hover probe: the isolated players when any are selected,
+   else the biggest values at the hovered time (capped at 6); merged mode
+   aggregates per ALLYTEAM exactly like the drawn lines */
+function ecoHoverRows(model,fld,th){
+  var rows=[];
+  if(model.ecoAll&&model.ecoAll.length){
+    var live={};(model.teams||[]).forEach(function(x){live[x]=1;});
+    var eco=model.ecoAll.filter(function(x){return live[x.team]===1&&!isGaiaTeam(model,x.team);});
+    if(ECO_MERGED){
+      var byAlly={};
+      eco.forEach(function(x){var a=allyOfTeam(model,x.team);(byAlly[a]=byAlly[a]||[]).push(x);});
+      Object.keys(byAlly).map(Number).sort(function(a,b){return a-b;}).forEach(function(a){
+        var v=0;
+        byAlly[a].forEach(function(x){v+=Math.max(0,ZkrReplay.ecoAt(x,fld,th));});
+        rows.push({name:(model.allyNames&&model.allyNames[a])||("Team "+(a+1)),col:allyColor(a),v:v});
+      });
+    }else{
+      eco.forEach(function(x){
+        rows.push({name:teamLabelOf(model,x.team),col:teamColor(x.team),
+          v:Math.max(0,ZkrReplay.ecoAt(x,fld,th)),sel:ECO_SEL[x.team]===1});
+      });
+    }
+  }else if((model.ecoPts||[]).length){
+    var flat=model.ecoPts;
+    [[0,T_COLORS[0]],[1,T_COLORS[1]]].forEach(function(p){
+      var best=0,bv=-1;
+      flat.forEach(function(pt){if(pt[0]<=th&&pt[0]>bv){bv=pt[0];best=pt[p[0]+1];}});
+      rows.push({name:"Team "+(p[0]+1),col:p[1],v:best});
+    });
+  }
+  /* isolated players always lead; then the biggest values first */
+  var sel=rows.filter(function(r){return r.sel;});
+  if(sel.length)rows=sel;
+  rows.sort(function(a,b){return (b.sel?1:0)-(a.sel?1:0)||b.v-a.v;});
+  return rows.slice(0,6);
+}
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
   /* same 0.5 s throttle as the stats grid: O(teams x units) per rebuild;
@@ -2335,13 +2425,22 @@ function renderArmy(model,tm){
     el.addEventListener("mouseleave",function(){
       el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
     });
+    /* the wiki tip is DELEGATED: one listener pair on the panel, not three
+       listeners re-attached to every tile on every rebuild (hundreds of
+       addEventListener calls per refresh on a 30-player replay) */
+    el.addEventListener("mouseover",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&tile!==el._wt){el._wt=tile;wikiTipShow(tile,e);}
+      else if(!tile&&el._wt){el._wt=null;wikiTipHide();}
+    });
+    el.addEventListener("mousemove",function(e){if(el._wt)wikiTipMove(e);});
+    el.addEventListener("mouseout",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget))){el._wt=null;wikiTipHide();}
+    });
+    el.addEventListener("mouseleave",function(){el._wt=null;wikiTipHide();});
   }
   wikiTipHide();
-  el.querySelectorAll(".uarm").forEach(function(node){
-    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
-    node.addEventListener("mousemove",wikiTipMove);
-    node.addEventListener("mouseleave",wikiTipHide);
-  });
 }
 /* battle-stat comparison HUD (map's left whitespace): per-stat side
    totals - sides split by allyteam parity exactly like the Army section,
@@ -2366,9 +2465,13 @@ function updateCmpHud(model,tm){
     return Math.max(0,(now-then)/15);
   }
   var COL0=ZkrReplay.TEAL16[0],COL1=ZkrReplay.WARM16[0];
+  /* each team's bar is computed ONCE and shared by every stat row (the
+     Total-value and Army-value rows used to re-scan the roster each) */
+  var bars={};
+  sides[0].concat(sides[1]).forEach(function(t){bars[t]=ZkrReplay.armyBarAt(model,t,tm);});
   var stats=[
-    ["Total value",function(t){var b=ZkrReplay.armyBarAt(model,t,tm);return b.army+b.econ+b.defense+b.other+b.prod;}],
-    ["Army value",function(t){return ZkrReplay.armyBarAt(model,t,tm).army;}],
+    ["Total value",function(t){var b=bars[t];return b.army+b.econ+b.defense+b.other+b.prod;}],
+    ["Army value",function(t){return bars[t].army;}],
     ["Metal income",function(t){return rate(t,"metalProduced");}],
     ["Energy income",function(t){return rate(t,"energyProduced");}],
     ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
@@ -2562,27 +2665,25 @@ function initEcoControls(model){
   ECO_SEL={}; /* a replay switch clears every selection */
   var mg=document.getElementById("ecoMerged");
   if(mg&&!mg._bound){mg._bound=true;mg.onchange=function(){ECO_MERGED=mg.checked;ex._ecoBucket=-1;renderEcoLegend(MODEL);drawFrame();};}
-  /* the metric PICKER is a popup list (settings-menu style): one click
-     switches the category - the old <select> needed open + pick; the
-     button carries the current metric's name */
-  var mBtn=document.getElementById("ecoMetricBtn"),mMenu=document.getElementById("ecoMetricMenu");
-  if(mBtn&&mMenu&&!mMenu._built){
-    mMenu._built=true;
-    mMenu.innerHTML=ECO_METRICS.map(function(m){
-      return '<span class="eco-item" data-m="'+m[0]+'">'+m[1]+'</span>';
-    }).join("");
-    mMenu.querySelectorAll(".eco-item").forEach(function(it){
-      it.onclick=function(e){
-        ECO_METRIC=it.getAttribute("data-m");
-        mBtn.textContent=it.textContent+" ▾";
-        mMenu.classList.remove("open");
-        ex._ecoBucket=-1;drawFrame();e.stopPropagation();
-      };
-    });
-    mBtn.onclick=function(e){mMenu.classList.toggle("open");e.stopPropagation();};
-    document.addEventListener("click",function(e){
-      if(mMenu.classList.contains("open")&&!mMenu.contains(e.target))mMenu.classList.remove("open");
-    });
+  /* the metric PICKER is a chip strip INSIDE the graph panel: one click =
+     one switch (the old popup needed open + pick); the chips rebuild once,
+     the .on class follows ECO_METRIC on every switch */
+  var mTabs=document.getElementById("ecoTabs");
+  if(mTabs){
+    if(!mTabs._built){
+      mTabs._built=true;
+      mTabs.innerHTML=ECO_METRICS.map(function(m){
+        return '<span class="eco-tab" data-m="'+m[0]+'">'+m[1]+'</span>';
+      }).join("");
+      mTabs.querySelectorAll(".eco-tab").forEach(function(it){
+        it.onclick=function(){
+          ECO_METRIC=it.getAttribute("data-m");
+          syncEcoTabs();
+          ex._ecoBucket=-1;drawFrame();
+        };
+      });
+    }
+    syncEcoTabs();
   }
   /* the player legend replaces the old team dropdown: clicking a nick
      ISOLATES that player's line (click again to un-isolate) */
@@ -2632,7 +2733,7 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);profDone();profUI();}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco-graph");drawEco(MODEL,t);profSeg("army");renderArmy(MODEL,t);profSeg("cmp-hud");updateCmpHud(MODEL,t);profDone();profUI();}
 
 /* end-of-game awards: ZK's own categories plus the customs (handyman,
    powerhouse, attrition ace, executioner, and the FW-adopted assistant /

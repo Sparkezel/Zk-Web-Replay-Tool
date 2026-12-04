@@ -3132,6 +3132,29 @@
     return pts[lo][1];
   }
 
+  /** one pass over the roster bucketing every non-drone non-launched unit
+   *  into its team at tm. armyAt/armyBarAt walk only their own team's
+   *  slice instead of re-scanning the whole roster per player - the army
+   *  panels rebuild in bursts at one shared tm (30 players x ~10k units
+   *  was ~1M visits per rebuild). teamAt is applied once per unit here,
+   *  so all consumers of one frame agree on team ownership. The cache
+   *  is one slot per model: a new tm (or model reload, which replaces
+   *  the model object) rebuilds it. */
+  function armyBucketsAt(model, tm) {
+    if (model._abTm === tm && model._abMap) return model._abMap;
+    const map = new Map();
+    for (const u of model.units) {
+      if (u.drone || u.launched) continue;
+      const t = teamAt(u, tm);
+      let arr = map.get(t);
+      if (!arr) { arr = []; map.set(t, arr); }
+      arr.push(u);
+    }
+    model._abTm = tm;
+    model._abMap = map;
+    return map;
+  }
+
   /** army table rows for one team at time tm: per unit def, how many are
    *  alive AND finished ("built") and how many were lost by tm. Morph
    *  victims, launched silo missiles and carrier drones stay excluded -
@@ -3144,9 +3167,7 @@
       if (!a) { a = { def: key, name, icon, built: 0, lost: 0, nb: 0, bp: 0 }; agg.set(key, a); }
       a[field]++;
     };
-    for (const u of model.units) {
-      if (teamAt(u, tm) !== team) continue;
-      if (u.drone || u.launched) continue;
+    for (const u of armyBucketsAt(model, tm).get(team) || []) {
       const born = u.born ?? 0, died = u.died ?? -1;
       /* a MORPH VICTIM is the same commander until it morphs: it counts
          as built while alive, and its morph death is no loss (the comm
@@ -3209,9 +3230,7 @@
    *  now. */
   function armyBarAt(model, team, tm) {
     const cls = { army: 0, econ: 0, defense: 0, other: 0, prod: 0 };
-    for (const u of model.units) {
-      if (teamAt(u, tm) !== team) continue;
-      if (u.drone || u.launched) continue;
+    for (const u of armyBucketsAt(model, tm).get(team) || []) {
       const born = u.born ?? 0, died = u.died ?? -1;
       if (born > tm || (died > 0 && died <= tm)) continue;
       const tr = u.track && u.track.n ? trackAt(u.track, tm) : null;

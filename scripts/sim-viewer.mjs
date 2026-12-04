@@ -117,7 +117,10 @@ class Image {
   get naturalHeight() { return this._h; }
 }
 globalThis.Image = Image;
-globalThis.performance = { now: () => simTimeMs };
+// ZKR_PROFILE: the page's PROF segments time performance.now() diffs, which
+// are always 0 on the sim clock (constant within a frame) - switch to wall
+// time so the profile measures real milliseconds
+globalThis.performance = { now: () => (process.env.ZKR_PROFILE ? Date.now() : simTimeMs) };
 let simTimeMs = 0;
 const rafQueue = [];
 globalThis.requestAnimationFrame = (fn) => { rafQueue.push(fn); return rafQueue.length; };
@@ -270,4 +273,36 @@ try {
 } finally {
   byIdReal("hpv1").checked = true;
   byIdReal("hpv2").checked = false;
+}
+
+// ZKR_PROFILE=1: rank the page's own PROF segments over a burst of frames at
+// the current position - PROF.agg holds the last >=700 ms profiling window,
+// which is exactly the hotspot list we want for the perf pass
+if (process.env.ZKR_PROFILE) {
+  const frames = Number(process.env.ZKR_PROFILE) || 240;
+  // press play (the sweeps pause at their last seek) so the loop actually
+  // draws: the governor skips paused+unmoved ticks and PROF would stay empty
+  if (playBtn.onclick) playBtn.onclick();
+  for (let i = 0; i < frames; i++) {
+    simTimeMs += 16.67;
+    const q = rafQueue.splice(0);
+    for (const fn of q) fn(simTimeMs);
+  }
+  const prof = globalThis.PROF;
+  if (prof && prof.agg) {
+    const names = Object.keys(prof.agg).filter((n) => n !== "frame total");
+    const tot = prof.agg["frame total"] || { s: 0, n: 0 };
+    names.sort((a, b) => (prof.agg[b].s || 0) - (prof.agg[a].s || 0));
+    console.log("--- profile over last " + (tot.n || 0) + " frames, "
+      + ((tot.s / (tot.n || 1)).toFixed(2)) + " ms/frame avg ---");
+    for (const nm of names.slice(0, 12)) {
+      const a = prof.agg[nm];
+      const avg = (a.s || 0) / (a.n || 1);
+      const pct = tot.s ? (100 * (a.s || 0) / tot.s) : 0;
+      console.log("  " + nm.padEnd(12) + " " + avg.toFixed(3) + " ms/seg  "
+        + (a.n || 0) + " calls  " + pct.toFixed(1) + "% of frame time");
+    }
+  } else {
+    console.log("no PROF data");
+  }
 }
