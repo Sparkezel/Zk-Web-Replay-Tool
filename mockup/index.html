@@ -75,7 +75,11 @@
     width:16px;height:16px;line-height:1;cursor:pointer;padding:0}
   .cmp-x:hover{color:#fff}
   #cmpHud{display:flex;flex-direction:column;gap:8px}
-  #cmpHud .cmp-row{background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 8px}
+  #cmpHud .cmp-row{position:relative;background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 20px 6px 8px}
+  /* per-row hide button (restored from the page-head dropdown) */
+  #cmpHud .cmp-row-x{position:absolute;top:3px;right:3px;background:none;border:none;
+    color:#4a545b;font-size:9px;cursor:pointer;padding:1px 3px;line-height:1;border-radius:3px}
+  #cmpHud .cmp-row-x:hover{color:#fff;background:#283033}
   #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
   #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
   /* per-side values ride the label line in their own side colour */
@@ -546,6 +550,11 @@ var ARMY_SEG=[["other","#e0c33c"],["econ","#4ecb4e"],["defense","#4d8dff"],["arm
 /* dead-units toggle (off by default): all-dead types hide and counts
    read alive-only; on, dead types show greyed with their g/r counts */
 var ARMY_DEAD=false;
+/* the map-stats window's fixed stat rows (updateCmpHud reads this in
+   order); CMP_CLOSED[i]=1 hides a row until re-opened from the
+   page-head dropdown */
+var CMP_STAT_NAMES=["Total value","Army value","Metal income","Energy income","Energy produced","Value killed"];
+var CMP_CLOSED={};
 /* tile display order: commander first, then factories, economy,
    defense, other statics on the first line; the mobile ARMY starts a
    new line sorted most-expensive-first */
@@ -2554,15 +2563,18 @@ function updateCmpHud(model,tm){
   var bars={};
   sides[0].concat(sides[1]).forEach(function(t){bars[t]=ZkrReplay.armyBarAt(model,t,tm);});
   var stats=[
-    ["Total value",function(t){var b=bars[t];return b.army+b.econ+b.defense+b.other+b.prod;}],
-    ["Army value",function(t){return bars[t].army;}],
-    ["Metal income",function(t){return rate(t,"metalProduced");}],
-    ["Energy income",function(t){return rate(t,"energyProduced");}],
-    ["Energy produced",function(t){return totalOf(t,"energyProduced");}],
-    ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
+    [CMP_STAT_NAMES[0],function(t){var b=bars[t];return b.army+b.econ+b.defense+b.other+b.prod;}],
+    [CMP_STAT_NAMES[1],function(t){return bars[t].army;}],
+    [CMP_STAT_NAMES[2],function(t){return rate(t,"metalProduced");}],
+    [CMP_STAT_NAMES[3],function(t){return rate(t,"energyProduced");}],
+    [CMP_STAT_NAMES[4],function(t){return totalOf(t,"energyProduced");}],
+    [CMP_STAT_NAMES[5],function(t){return killStatsAt(model,t,tm).v;}]
   ];
   var html="";
   stats.forEach(function(st,si){
+    /* rows close via their own X (delegated on the window); a closed
+       row leaves the window until restored from the dropdown */
+    if(CMP_CLOSED[si])return;
     var v0=0,v1=0;
     sides[0].forEach(function(t){v0+=st[1](t);});
     sides[1].forEach(function(t){v1+=st[1](t);});
@@ -2574,6 +2586,7 @@ function updateCmpHud(model,tm){
     if(v0+v1>0)seen=(el._statSeen=el._statSeen||[])[si]=1;
     if(!seen){
       html+='<div class="cmp-row">'+
+        '<button class="cmp-row-x" data-si="'+si+'" title="hide this stat">&#10005;</button>'+
         '<div class="cmp-top"><span>'+st[0]+'</span><span><span class="cmp-tot">–</span></span></div>'+
         '<div class="cmp-line"><span class="cmp-pct">–</span>'+
         '<div class="cmp-bar"><div style="flex:1;background:#22282c"></div></div>'+
@@ -2583,6 +2596,7 @@ function updateCmpHud(model,tm){
     var tot=v0+v1;
     var p0=tot>0?Math.round(v0/tot*100):0;
     html+='<div class="cmp-row">'+
+      '<button class="cmp-row-x" data-si="'+si+'" title="hide this stat">&#10005;</button>'+
       '<div class="cmp-top"><span>'+st[0]+'</span><span>'+
         '<span class="cmp-tot">'+fmtK(tot)+'</span>'+
         '<span class="cmp-side" style="color:'+COL0+'">'+fmtK(v0)+'</span>'+
@@ -3084,8 +3098,7 @@ function syncPanelMenu(){
   var menu=document.getElementById("panelMenu");if(!menu)return;
   menu.innerHTML='<option value="">reopen panel…</option>'+
     PANEL_TARGETS.map(function(t,i){
-      var closed=t.el.classList?t.el.classList.contains("panel-closed"):false;
-      return '<option value="'+i+'">'+(closed?"[closed] ":"")+t.label+'</option>';
+      return '<option value="'+i+'">'+(t.isClosed()?"[closed] ":"")+t.label+'</option>';
     }).join("");
   menu.value="";
 }
@@ -3093,7 +3106,9 @@ function syncPanelMenu(){
   document.querySelectorAll(".panel").forEach(function(p){
     var h=p.querySelector("h2");if(!h)return;
     /* the label is read BEFORE the button joins the header text */
-    PANEL_TARGETS.push({el:p,label:h.textContent.trim()});
+    PANEL_TARGETS.push({label:h.textContent.trim(),
+      isClosed:function(){return p.classList.contains("panel-closed");},
+      open:function(){p.classList.remove("panel-closed");}});
     var btn=document.createElement("button");
     btn.className="panel-x";btn.title="close this panel (reopen it from the page head)";
     btn.innerHTML="&#10005;";
@@ -3101,14 +3116,36 @@ function syncPanelMenu(){
     h.appendChild(btn);
   });
   var cw=document.getElementById("cmpWrap");
-  if(cw)PANEL_TARGETS.push({el:cw,label:"Map statistics",isWin:true});
+  if(cw)PANEL_TARGETS.push({label:"Map statistics",
+    isClosed:function(){return cw.classList.contains("panel-closed");},
+    open:function(){cw.classList.remove("panel-closed");}});
   var cx=document.getElementById("cmpX");
   if(cx&&cw)cx.onclick=function(e){e.stopPropagation();cw.classList.add("panel-closed");syncPanelMenu();};
+  /* the stats window's own rows: each closes via its X and comes back
+     through the same dropdown */
+  CMP_STAT_NAMES.forEach(function(nm,si){
+    PANEL_TARGETS.push({label:"Stats: "+nm,
+      isClosed:function(){return CMP_CLOSED[si]===1;},
+      open:function(){delete CMP_CLOSED[si];
+        var hud=document.getElementById("cmpHud");if(hud)hud._sig=null;}});
+  });
+  /* row Xs are delegated (the rows are innerHTML-rebuilt every refresh) */
+  var ch=document.getElementById("cmpHud");
+  if(ch&&!ch._rowXBound){ch._rowXBound=true;
+    ch.addEventListener("click",function(e){
+      var b=e.target&&e.target.closest?e.target.closest(".cmp-row-x"):null;
+      if(!b)return;
+      CMP_CLOSED[+b.getAttribute("data-si")]=1;
+      ch._sig=null;
+      syncPanelMenu();
+      drawFrame();
+    });
+  }
   var menu=document.getElementById("panelMenu");
   if(menu)menu.onchange=function(){
     var i=menu.value;if(i==="")return;
     var tg=PANEL_TARGETS[+i];if(!tg)return;
-    tg.el.classList.remove("panel-closed");
+    tg.open();
     syncPanelMenu();
     drawFrame();
   };
@@ -3120,7 +3157,8 @@ function syncPanelMenu(){
   var w=document.getElementById("cmpWrap");if(!w)return;
   var drag=null;
   w.addEventListener("pointerdown",function(e){
-    if(e.target&&e.target.closest&&e.target.closest("#cmpX"))return;
+    /* the close buttons are part of the window but must not drag it */
+    if(e.target&&e.target.closest&&e.target.closest("#cmpX,.cmp-row-x"))return;
     drag=[e.clientX,e.clientY,w.offsetLeft,w.offsetTop];
     w.classList.add("dragging");
   });

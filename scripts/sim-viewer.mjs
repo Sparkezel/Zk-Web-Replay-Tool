@@ -355,9 +355,20 @@ try {
   timelineEl.oninput.call(timelineEl, { target: { value: 600 } });
   const c6 = String(cmpEl.innerHTML || "");
   console.log("cmp probes: blankRows@0=" + (c0.match(/>–</g) || []).length +
-    " rows@600=" + (c6.match(/class="cmp-row/g) || []).length +
+    " rows@600=" + (c6.match(/class=\"cmp-row\"/g) || []).length +
     " energyRow=" + (c6.indexOf("Energy produced") >= 0) +
-    " blank@600=" + (c6.match(/>–</g) || []).length);
+    " blank@600=" + (c6.match(/>–</g) || []).length) +
+    " rowX=" + (c6.match(/cmp-row-x/g) || []).length +
+    " panelMenuOptions=" + (byIdReal("panelMenu").innerHTML.match(/<option/g) || []).length;
+  // per-row close: hide "Army value" (si=1) through the real state path,
+  // count the rendered rows drop from 6 to 5
+  globalThis.CMP_CLOSED = { 1: 1 };
+  timelineEl.value = 700;
+  timelineEl.oninput.call(timelineEl, { target: { value: 700 } });
+  const c7 = String(byIdReal("cmpHud").innerHTML || "");
+  console.log("cmp closed-row: rows@700=" + (c7.match(/class=\"cmp-row\"/g) || []).length +
+    " armyRowGone=" + (c7.indexOf("Army value") < 0));
+  globalThis.CMP_CLOSED = {};
 } catch (e) {
   console.error("CMP PROBES THREW:", e.stack ?? e);
   process.exit(9);
