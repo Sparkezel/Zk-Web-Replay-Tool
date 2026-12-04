@@ -510,10 +510,10 @@
             <tr><td>Bots / Mission</td><td>False / False</td></tr>
           </table>
           <div style="margin-top:12px">
-            <button class="btn">▶ Watch replay in game</button>
-            <button class="btn" id="simBtn">⟳ Re-simulate replay (server)</button>
-            <button class="btn ghost">⤓ Manual download (.sdfz)</button>
-            <span class="chip" id="simState" style="margin-left:6px">artifact: ready (2.1 MB)</span>
+            <!-- the three mock action buttons (watch in game / re-simulate
+                 / manual download) are gone: none of them worked in the
+                 shipped page - the artifact status chip is what remains -->
+            <span class="chip" id="simState">artifact: ready (2.1 MB)</span>
           </div>
         </div>
       </div>
@@ -3964,16 +3964,6 @@ function loadReplay(idx){
     document.getElementById("simState").textContent="no "+curReplay.art+" next to the page \u2014 synthetic preview";
   });
 }
-
-/* mock re-sim button: paragraphs describe what the real daemon does */
-document.getElementById("simBtn").onclick=function(){
-  var st=document.getElementById("simState");var b=this;b.disabled=true;
-  var q=["downloading .sdfz \u2192 provisioning engine + Zero-K data","headless resim @ max speed\u2026","simulating\u2026 40%","simulating\u2026 80%","packing artifact"];
-  var i=0;st.textContent=q[0];
-  var iv=setInterval(function(){i++;if(i>=q.length){clearInterval(iv);b.disabled=false;
-      loadArtifact(curReplay.art).then(showArtifact).catch(function(){st.textContent="artifact not found \u2014 run the daemon with --out mockup\\"+curReplay.art;});}
-    else st.textContent=q[i];},600);
-};
 
 /* catalog select: one option per replay, switch loads its artifact
    (fetch failure keeps the previous model on screen) */
