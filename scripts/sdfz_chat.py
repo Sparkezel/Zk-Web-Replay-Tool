@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""
+sdfz_chat.py — extract player chat from Zero-K / Spring .sdfz replay files.
+
+Parses the Spring demo format (rts/System/LoadSave/demofile.h, DEMOFILE_VERSION 5):
+
+    [352-byte header][startscript text][demo stream][winners][player stats][team stats]
+
+- the startscript is a Lua-table-ish config ([SECTION] { key=value; ... }); it
+  lists players ([PLAYERn], name/team/spectator) and teams ([TEAMn], AllyTeam=).
+- the demo stream is a sequence of { f32 modGameTime; u32 length; length bytes }
+  chunks; one chunk holds one raw network message. Chat messages are type 7:
+  [type u8][size u8][from u8][dest u8][text \0]; player names arrive as type 6:
+  [type][size][playerNum u8][name \0].
+
+Chat destination byte (dest):
+    254 = all chat        252 = team/ally chat     253 = spectator chat
+    255 = lobby relay (autohost)          dest < 252 = whisper to player `dest`
+
+The demo recorder records lobby-relay (dest 255) messages once per receiving
+client (~17-20 near-identical copies a few seconds apart, `from` = receiving
+slot); those copies are collapsed. Genuine repeats are kept.
+
+Usage:
+    python scripts/sdfz_chat.py <replay.sdfz|.sdf> [-o out.txt]
+
+Only Python 3.8+ stdlib is used.
+"""
+import argparse
+import datetime
+import gzip
+import re
+import struct
+from collections import defaultdict
+
+DEMOFILE_MAGIC = b"spring demofile"
+DEMOFILE_HEADER_SIZE = 352
+MSG_CHAT = 7
+MSG_PLAYERNAME = 6
+
+TO_ALLIES = 252
+TO_SPECTATORS = 253
+TO_EVERYONE = 254
+TO_LOBBY = 255
+
+
+# ---------------------------------------------------------------- header ----
+class DemoHeader:
+    pass
+
+
+def parse_header(raw):
+    if len(raw) < DEMOFILE_HEADER_SIZE:
+        raise ValueError(f"demo too small: {len(raw)} bytes")
+    if raw[:15] != DEMOFILE_MAGIC:
+        raise ValueError(f"not a spring demofile, magic={raw[:16]!r}")
+    h = DemoHeader()
+    h.version, h.headerSize = struct.unpack_from("<ii", raw, 16)
+    h.versionString = raw[24:24 + 256].split(b"\0")[0].decode("utf-8", "replace")
+    h.gameID = raw[24 + 256:24 + 256 + 16]
+    (h.unixTime,) = struct.unpack_from("<Q", raw, 24 + 256 + 16)
+    ints = struct.unpack_from("<12i", raw, 24 + 256 + 16 + 8)
+    (h.scriptSize, h.demoStreamSize, h.gameTime, h.wallclockTime, h.numPlayers,
+     h.playerStatSize, h.playerStatElemSize, h.numTeams, h.teamStatSize,
+     h.teamStatElemSize, h.teamStatPeriod, h.winningAllyTeamsSize) = ints
+    return h
+
+
+# ------------------------------------------------------ startscript parse ---
+def parse_startscript(text):
+    """Mirror of the TS startscript parser: `[section] { key=value; }`; values
+    may span lines until a trailing `;` (startboxes span multiple lines)."""
+    sections = {}
+    stack = []
+    pending = None
+    pending_value = ""
+
+    def assign(line, target):
+        eq = line.find("=")
+        if eq < 0:
+            return
+        target[line[:eq].strip()] = line[eq + 1:].strip().rstrip(";").strip()
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("//") or line.startswith("#"):
+            continue
+        if pending is not None:
+            pending_value += "\n" + raw_line
+            if line.endswith(";"):
+                target = stack[-1][1] if stack else {}
+                target[pending] = pending_value.strip().rstrip(";").strip()
+                pending = None
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = {}
+            sections.setdefault(line[1:-1], []).append(section)
+            stack.append((line[1:-1], section))
+            continue
+        if line == "{":
+            continue
+        if line == "}":
+            if stack:
+                stack.pop()
+            continue
+        if line.endswith(";"):
+            target = stack[-1][1] if stack else {}
+            assign(line, target)
+        elif "=" in line:
+            eq = line.find("=")
+            pending = line[:eq].strip()
+            pending_value = line[eq + 1:]
+
+    if pending is not None and stack:
+        stack[-1][1][pending] = pending_value.strip().rstrip(";").strip()
+    return sections
+
+
+def _int_or_none(value):
+    val = str(value).strip().rstrip(";")
+    return int(val) if val.lstrip("-").isdigit() and val.lstrip("-") else None
+
+
+def cget(sec, name):
+    """Case-insensitive key lookup (scripts mix `AllyTeam=` and `allyteam=`)."""
+    for k, v in sec.items():
+        if k.lower() == name:
+            return v
+    return ""
+
+
+def parse_roster(sections):
+    """Players by demo player number (= startscript PLAYERn index), with the
+    ally team resolved through [TEAMn] sections' AllyTeam=."""
+    players = {}
+    for key, secs in sections.items():
+        m = re.match(r"^(?i:player)(\d+)$", key)
+        if not m:
+            continue
+        for sec in secs:
+            players[int(m.group(1))] = {
+                "name": str(cget(sec, "name")).strip() or f"player{m.group(1)}",
+                "team": _int_or_none(cget(sec, "team")),
+                "spectator": str(cget(sec, "spectator") or "0").strip() != "0",
+            }
+    ally_of_team = {}
+    for key, secs in sections.items():
+        m = re.match(r"^(?i:team)(\d+)$", key)
+        if not m:
+            continue
+        for sec in secs:
+            ally = _int_or_none(cget(sec, "allyteam"))
+            if ally is not None:
+                ally_of_team[int(m.group(1))] = ally
+    for p in players.values():
+        p["allyteam"] = None if p["spectator"] else ally_of_team.get(p["team"])
+    return players
+
+
+# ---------------------------------------------------------------- stream ----
+def extract(raw):
+    """Parse a (possibly gzipped) .sdfz demo. Returns (header, players, names,
+    chat) where chat is a list of (modGameTime, from, dest, text)."""
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    header = parse_header(raw)
+
+    script_start = header.headerSize
+    script = raw[script_start:script_start + header.scriptSize]
+    script = script.rstrip(b"\0").decode("utf-8", "replace")
+    sections = parse_startscript(script)
+    players = parse_roster(sections)
+    map_name = ""
+    for key, secs in sections.items():
+        if key.lower() == "game":
+            for sec in secs:
+                val = cget(sec, "mapname")
+                if val:
+                    map_name = str(val).strip()
+                    break
+        if map_name:
+            break
+
+    names = {}
+    chat = []
+    last_mgt = 0.0
+    pos = header.headerSize + header.scriptSize
+    end = min(pos + max(header.demoStreamSize, 0), len(raw))
+    while pos + 8 <= end:
+        mod_game_time, length = struct.unpack_from("<fI", raw, pos)
+        pos += 8
+        if length > end - pos:
+            break  # truncated stream
+        data = raw[pos:pos + length]
+        pos += length
+        last_mgt = mod_game_time
+        msg_type = data[0]
+        if msg_type == MSG_PLAYERNAME and len(data) >= 4:
+            names[data[2]] = data[3:].split(b"\0")[0].decode("utf-8", "replace")
+        elif msg_type == MSG_CHAT and len(data) >= 4:
+            text = data[4:].split(b"\0")[0].decode("utf-8", "replace")
+            chat.append((mod_game_time, data[2], data[3], text))
+    header.lastModGameTime = last_mgt
+    return header, map_name, players, names, chat
+
+
+# ------------------------------------------------------------- chat model ---
+def classify(dest, from_num, text, players, names):
+    """Return (kind, sender, target) for one chat record."""
+    info = players.get(from_num) or {}
+    sender = names.get(from_num) or info.get("name") \
+        or (f"player {from_num}" if from_num < TO_ALLIES else "Autohost")
+    if dest == TO_LOBBY:
+        return "lobby", "Autohost", None
+    if dest == TO_EVERYONE or dest == 0:  # 0 = everyone in demo chat records
+        return "all", sender, None
+    if dest == TO_ALLIES:
+        return "team", sender, None
+    if dest == TO_SPECTATORS:
+        return "spec", sender, None
+    if dest < TO_ALLIES:  # whisper to player number `dest`
+        target = names.get(dest) or players.get(dest, {}).get("name") or f"player {dest}"
+        return "whisper", sender, target
+    return f"chat({dest})", sender, None
+
+
+def dedupe(chat):
+    """Collapse per-receiver duplicate copies written by the demo recorder.
+    Lobby relays (dest 255) are recorded once per connected client (~17-20
+    copies, interleaved with other relays), so collapse identical lobby texts
+    within a rolling 60 s window; other destinations collapse only consecutive
+    exact repeats within 5 s (e.g. repeated poll tallies)."""
+    out = []
+    last_lobby = {}
+    for mgt, from_num, dest, text in chat:
+        if dest == TO_LOBBY:
+            if mgt - last_lobby.get(text, -60.0) < 60.0:
+                continue  # per-receiver duplicate of the same lobby broadcast
+            last_lobby[text] = mgt
+        elif out and (dest, text) == (out[-1][2], out[-1][3]) and mgt - out[-1][0] < 5.0:
+            continue  # exact repeat burst (e.g. repeated poll tally)
+        out.append((mgt, from_num, dest, text))
+    return out
+
+
+def ally_label(players, num):
+    info = players.get(num)
+    if not info:
+        return None
+    if info["spectator"]:
+        return "spec"
+    if info["allyteam"] is not None:
+        return f"ally {info['allyteam']}"
+    return None
+
+
+def stamp(header, mgt):
+    wall = datetime.datetime.fromtimestamp(header.unixTime + mgt, datetime.timezone.utc)
+    game = datetime.datetime(2000, 1, 1) + datetime.timedelta(seconds=mgt)
+    return f"{wall:%Y-%m-%d %H:%M:%S} UTC | {game:%H:%M:%S}"
+
+
+def format_records(header, players, names, chat):
+    lines = []
+    for mgt, from_num, dest, text in dedupe(chat):
+        kind, sender, target = classify(dest, from_num, text, players, names)
+
+        # votes: player casts (`!vote n`, `!y`, `!n`), autohost polls announce
+        if kind in ("all", "team", "spec") and re.match(r"^!(vote\b|[yn]\b)", text.strip()):
+            kind = "vote"
+        elif kind == "all" and sender == "Autohost":
+            if text.startswith("Poll:"):
+                kind = "vote-ended" if "[END:" in text else "vote-in-progress"
+            elif "vote" in text.lower():
+                kind = "vote"
+            elif text.startswith("SPRINGIE:"):
+                kind = "lobby"
+
+        stamp_s = stamp(header, mgt)
+        if kind == "lobby":
+            # `<nick>text` lines are lobby chatter relayed by the autohost;
+            # the raw sender slot varies across the per-receiver copies
+            m = re.match(r"^<(.+?)>(.*)$", text, re.S)
+            if m:
+                lines.append(f"[{stamp_s}] [lobby] {m.group(1)}: {m.group(2)}")
+            else:
+                lines.append(f"[{stamp_s}] [lobby] Autohost: {text}")
+            continue
+        ally = ally_label(players, from_num)
+        label = f"{sender} ({ally})" if ally else sender
+        if kind == "whisper":
+            lines.append(f"[{stamp_s}] [whisper -> {target}] {label}: {text}")
+        elif sender == "Autohost" and kind in ("all", "team", "spec"):
+            # autohost relays of lobby chatter carry `<nick>text`
+            m = re.match(r"^<(.+?)>(.*)$", text, re.S)
+            if m:
+                lines.append(f"[{stamp_s}] [lobby] {m.group(1)}: {m.group(2)}")
+            else:
+                lines.append(f"[{stamp_s}] [{kind}] Autohost: {text}")
+        else:
+            lines.append(f"[{stamp_s}] [{kind}] {label}: {text}")
+    return lines
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Extract chat from a Zero-K .sdfz replay")
+    ap.add_argument("replay", help="path to a .sdfz (gzip) or .sdf replay file")
+    ap.add_argument("-o", "--out", help="output text file (default: <replay>-chat.txt)")
+    args = ap.parse_args(argv)
+
+    with open(args.replay, "rb") as fh:
+        raw = fh.read()
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+
+    header, map_name, players, names, chat = extract(raw)
+    records = format_records(header, players, names, chat)
+
+    out_path = args.out or re.sub(r"\.(sdfz|sdf)$", "", args.replay, flags=re.I) + "-chat.txt"
+    with open(out_path, "w", encoding="utf-8") as fh:
+        wall = datetime.datetime.fromtimestamp(header.unixTime, datetime.timezone.utc)
+        fh.write(f"Chat log — {args.replay}\n")
+        fh.write(f"Map: {map_name or '?'}  |  engine: {header.versionString}"
+                 f"  |  players: {header.numPlayers} slots\n")
+        fh.write(f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: "
+                 f"{max(header.gameTime, getattr(header, 'lastModGameTime', 0)):.0f}s\n")
+        fh.write("Format: [wallclock UTC | game time] [kind] sender (ally N): text\n")
+        fh.write("Kinds: all, team, spec, whisper, lobby (autohost relay), "
+                 "vote, vote-in-progress, vote-ended\n")
+        fh.write("=" * 78 + "\n")
+        for line in records:
+            fh.write(line + "\n")
+    print(f"wrote {len(records)} chat lines to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
