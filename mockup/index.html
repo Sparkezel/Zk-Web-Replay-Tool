@@ -2515,6 +2515,12 @@ function updateCmpHud(model,tm){
     var then=ZkrReplay.ecoAt({series:s},field,Math.max(0,tm-15));
     return Math.max(0,(now-then)/15);
   }
+  /* cumulative total of a produced series (the graph's own metric):
+     TOTAL energy the team has made so far, next to the rate rows */
+  function totalOf(t,field){
+    var s=ecoByTeam[t];
+    return s?Math.max(0,ZkrReplay.ecoAt({series:s},field,tm)):0;
+  }
   var COL0=ZkrReplay.TEAL16[0],COL1=ZkrReplay.WARM16[0];
   /* each team's bar is computed ONCE and shared by every stat row (the
      Total-value and Army-value rows used to re-scan the roster each) */
@@ -2525,13 +2531,28 @@ function updateCmpHud(model,tm){
     ["Army value",function(t){return bars[t].army;}],
     ["Metal income",function(t){return rate(t,"metalProduced");}],
     ["Energy income",function(t){return rate(t,"energyProduced");}],
+    ["Energy produced",function(t){return totalOf(t,"energyProduced");}],
     ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
   ];
   var html="";
-  stats.forEach(function(st){
+  stats.forEach(function(st,si){
     var v0=0,v1=0;
     sides[0].forEach(function(t){v0+=st[1](t);});
     sides[1].forEach(function(t){v1+=st[1](t);});
+    /* before a row's first real datum the split is meaningless (a 0/0
+       total painted the enemy side's colour across the whole bar) -
+       keep those bars blank until the stat updates for the first time;
+       once seen, a stat never blanks again (endgame 0/0 stays honest) */
+    var seen=(el._statSeen&&el._statSeen[si])===1;
+    if(v0+v1>0)seen=(el._statSeen=el._statSeen||[])[si]=1;
+    if(!seen){
+      html+='<div class="cmp-row">'+
+        '<div class="cmp-top"><span>'+st[0]+'</span><span><span class="cmp-tot">–</span></span></div>'+
+        '<div class="cmp-line"><span class="cmp-pct">–</span>'+
+        '<div class="cmp-bar"><div style="flex:1;background:#22282c"></div></div>'+
+        '<span class="cmp-pct">–</span></div></div>';
+      return;
+    }
     var tot=v0+v1;
     var p0=tot>0?Math.round(v0/tot*100):0;
     html+='<div class="cmp-row">'+
@@ -3401,7 +3422,8 @@ function installModel(model){
      replays — the per-player grid's sig at t=0 is the constant "init"
      on every model, so without this it keeps the previous replay's rows
      until the first seek */
-  ["feed","chat","unitCounts"].forEach(function(id){var el=document.getElementById(id);if(el){el._sig=null;el._statSig=null;}});
+  ["feed","chat","unitCounts","cmpHud"].forEach(function(id){var el=document.getElementById(id);
+    if(el){el._sig=null;el._statSig=null;el._statSeen=null;}});
   initEcoControls(model);
   /* spectators straight from the roster - the old hardcoded mockup list
      named players that were never in the game; hide the panel entirely

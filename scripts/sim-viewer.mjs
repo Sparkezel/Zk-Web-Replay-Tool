@@ -324,6 +324,26 @@ try {
   process.exit(8);
 }
 
+// cmp-HUD probes: rows blank (–) before their first datum, the new
+// cumulative Energy-produced row exists, and data appears by mid-game
+try {
+  const cmpEl = byIdReal("cmpHud");
+  cmpEl._statSeen = null; // replay a first-ever frame at t=0
+  timelineEl.value = 0;
+  timelineEl.oninput.call(timelineEl, { target: { value: 0 } });
+  const c0 = String(cmpEl.innerHTML || "");
+  timelineEl.value = 600;
+  timelineEl.oninput.call(timelineEl, { target: { value: 600 } });
+  const c6 = String(cmpEl.innerHTML || "");
+  console.log("cmp probes: blankRows@0=" + (c0.match(/>–</g) || []).length +
+    " rows@600=" + (c6.match(/class="cmp-row/g) || []).length +
+    " energyRow=" + (c6.indexOf("Energy produced") >= 0) +
+    " blank@600=" + (c6.match(/>–</g) || []).length);
+} catch (e) {
+  console.error("CMP PROBES THREW:", e.stack ?? e);
+  process.exit(9);
+}
+
 // ZKR_PROFILE=1: rank the page's own PROF segments over a burst of frames at
 // the current position - PROF.agg holds the last >=700 ms profiling window,
 // which is exactly the hotspot list we want for the perf pass
