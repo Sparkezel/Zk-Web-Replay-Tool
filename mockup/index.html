@@ -2612,9 +2612,12 @@ function armyBlkHtml(model,team,tm){
     }
     html+='<div class="army-blk'+(bt<=0?" dead":"")+'">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
       teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
+    /* the break before the mobile army is ONE per block: the flag must
+       live on the loop, not on the row (every fresh row read as
+       "first" and each combat tile opened its own line) */
+    var armyLineDone=false;
     rows.forEach(function(r){
-      /* the mobile army opens its own line (once) */
-      if(!r._brk&&armyTileRank(r)===5){r._brk=1;html+='<span class="p-brk"></span>';}
+      if(!armyLineDone&&armyTileRank(r)===5){armyLineDone=true;html+='<span class="p-brk"></span>';}
       var pic=ZkrReplay.unitPicFor(r.def);
       var psrc=pic&&pic.src?pic.src:"";
       var fsrc="";
