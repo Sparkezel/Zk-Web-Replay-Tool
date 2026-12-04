@@ -91,10 +91,12 @@ export interface TstRecord {
 }
 
 /** per-team income (production capacity) sample, polled every 15 s:
- *  e = energy income, m = metal income, straight from
- *  Spring.GetTeamResources the way the player list shows them */
+ *  e = energy income, m = metal income, straight from the overdrive
+ *  gadget's rules params (GetTeamResources fallback otherwise);
+ *  mo = the OVERDRIVE metal component alone - FW's "Economic
+ *  Powerhouse" award integrates this stream over time */
 export interface IncRecord {
-  team: number; frame: number; e: number; m: number;
+  team: number; frame: number; e: number; m: number; mo?: number;
 }
 
 /** cumulative value-normalized damage per team, emitted once a second:
@@ -127,6 +129,9 @@ export const AWARD_TAP_TYPES = [
   "pwn", "navy", "air", "nux", "shell", "fire", "emp", "slow", "disarm", "t3",
   "cap", "share", "terra", "reclaim", "rezz", "vet", "ouch", "kam", "comm",
   "mex", "mexkill", "rage", "head", "dragon", "heart", "sweeper",
+  // Future Wars award categories (permission granted by the FW developer):
+  // the tap gadget tracks them with FW's own callin code
+  "repair", "assistant", "missile",
 ] as const;
 
 /** synced award-point flow row (GAWD section), one per changed
@@ -544,12 +549,14 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
     }
     case "inc": {
       // widget income samples (production capacity, per the player list):
-      // d = [[team, energyIncome, metalIncome], ...] - the produced columns
-      // in tst are demand-throttled and miss idle overproduction
+      // d = [[team, energyIncome, metalIncome, overdriveMetal?], ...] -
+      // the produced columns in tst are demand-throttled and miss idle
+      // overproduction; the 4th element exists on widget v2+ recordings
+      // (older artifacts carry 3-element rows, mo reads 0)
       const rows = (snap.inc ??= []);
-      for (const row of (ev["d"] ?? []) as Array<[number, number, number]>) {
+      for (const row of (ev["d"] ?? []) as Array<[number, number, number, number]>) {
         if (!Array.isArray(row) || row.length < 3) continue;
-        rows.push({ team: num(row[0], -1), frame: num(ev["f"], 0), e: num(row[1], 0), m: num(row[2], 0) });
+        rows.push({ team: num(row[0], -1), frame: num(ev["f"], 0), e: num(row[1], 0), m: num(row[2], 0), mo: num(row[3], 0) });
       }
       return;
     }

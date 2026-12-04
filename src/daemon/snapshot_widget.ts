@@ -726,7 +726,7 @@ local function pollTeamStats(frame)
     local inc, n = {}, 0
     for _, team in ipairs(Spring.GetTeamList()) do
       if team >= 0 and team ~= gaiaTeamID then
-        local eInc, mInc
+        local eInc, mInc, moRaw
         if Spring.GetTeamRulesParam ~= nil then
           -- ZK's own numbers: the overdrive gadget publishes exactly what
           -- the top bar shows (2 advanced geos = +200/s even when storage
@@ -738,10 +738,11 @@ local function pollTeamStats(frame)
           -- local first; tonumber(nil) is a safe nil.
           local ep = Spring.GetTeamRulesParam(team, "OD_team_energyIncome")
           local mb = Spring.GetTeamRulesParam(team, "OD_team_metalBase")
-          local mo = Spring.GetTeamRulesParam(team, "OD_team_metalOverdrive")
+          moRaw = Spring.GetTeamRulesParam(team, "OD_team_metalOverdrive")
           local mm = Spring.GetTeamRulesParam(team, "OD_team_metalMisc")
           eInc = tonumber(ep)
-          mInc = (tonumber(mb) or 0) + (tonumber(mo) or 0) + (tonumber(mm) or 0)
+          mo = tonumber(moRaw) or 0
+          mInc = (tonumber(mb) or 0) + mo + (tonumber(mm) or 0)
         end
         if eInc == nil and Spring.GetTeamResources ~= nil then
           -- fallback for mods without overdrive: best the engine offers
@@ -751,9 +752,12 @@ local function pollTeamStats(frame)
         end
         if eInc ~= nil or mInc ~= nil then
           n = n + 1
+          -- 4th value: the OVERDRIVE metal component on its own - FW's
+          -- "Economic Powerhouse" integrates exactly this stream
           inc[n] = "[" .. team .. "," ..
             string.format("%.1f", tonumber(eInc) or 0) .. "," ..
-            string.format("%.1f", tonumber(mInc) or 0) .. "]"
+            string.format("%.1f", tonumber(mInc) or 0) .. "," ..
+            string.format("%.1f", mo or 0) .. "]"
         end
       end
     end

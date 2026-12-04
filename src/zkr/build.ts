@@ -73,7 +73,7 @@ export function buildMacroSection(demo: ParsedDemo): Uint8Array {
 export function buildEcoSection(
   demo: ParsedDemo,
   live?: ReadonlyArray<{ team: number }>,
-  income?: ReadonlyArray<{ team: number; frame: number; e: number; m: number }>,
+  income?: ReadonlyArray<{ team: number; frame: number; e: number; m: number; mo?: number }>,
 ): Uint8Array {
   // widget-recorded team stats (tst rows) win: demos finalized by some
   // servers carry ZERO rows in their trailing team-stat block (measured:
@@ -88,12 +88,14 @@ export function buildEcoSection(
     }
     // income (production capacity) samples ride along per team: the
     // produced columns are demand-throttled, the "powerhouse" award
-    // needs the real rate (a fusion idling over full storage still has it)
-    const incByTeam = new Map<number, Array<[number, number, number]>>();
+    // needs the real rate (a fusion idling over full storage still has it);
+    // 4th element = overdrive metal component (widget v2+ recordings -
+    // FW's Economic Powerhouse integrates it), older rows carry 3
+    const incByTeam = new Map<number, Array<[number, number, number, number]>>();
     for (const r of income ?? []) {
       let list = incByTeam.get(r.team);
       if (!list) incByTeam.set(r.team, (list = []));
-      list.push([r.frame / 30, r.e, r.m]);
+      list.push([r.frame / 30, r.e, r.m, r.mo ?? 0]);
     }
     return utf8(JSON.stringify({
       teams: [...byTeam.entries()].map(([team, stats]) => ({

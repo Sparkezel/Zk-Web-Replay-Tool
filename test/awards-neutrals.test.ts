@@ -102,14 +102,19 @@ function awardsFixture() {
       { team: 0, stats: [
         { frame: 450, damageDealt: 500, damageReceived: 100, energyProduced: 3000, metalProduced: 100 },
         { frame: 3600, damageDealt: 500, damageReceived: 100, energyProduced: 3000, metalProduced: 220 },
-      ] },
+      ],
+        income: [[15, 100, 10, 0], [105, 100, 12, 0]] },
       { team: 1, stats: [
         { frame: 450, damageDealt: 300, damageReceived: 600, energyProduced: 200, metalProduced: 80 },
         { frame: 3600, damageDealt: 300, damageReceived: 600, energyProduced: 12200, metalProduced: 180 },
-      ] },
+      ],
+        income: [[15, 114, 20, 8], [105, 114, 22, 8]] },
     ] },
     dmg: { records: { n: 2, t: Float32Array.from([20, 110]), team: Uint8Array.from([0, 1]), cum: Float32Array.from([10, 20]), emp: Float32Array.from([0, 800]) } },
     awd: { records: { n: 5, t: Float32Array.from([20, 20, 30, 110, 110]), team: Uint8Array.from([0, 0, 1, 1, 1]), field: Uint8Array.from([0, 10, 7, 7, 8]), cum: Float32Array.from([400, 1000, 100, 8000, 1200]) } },
+    /* award-tap flow (GAWD): repair / assistant / missile are the Future
+       Wars categories (indices 26/27/28 of AWARD_TAP_TYPES) */
+    gawd: { records: { n: 4, type: Uint8Array.from([26, 27, 28, 27]), team: Uint8Array.from([1, 1, 1, 0]), cum: Float32Array.from([9000, 800, 2000, 100]) } },
   };
 }
 
@@ -157,8 +162,10 @@ test("model: awards compute from eco/dmg/awds/deaths with ZK's qualification bar
   assert.deepEqual([byKey.reclaim.team, byKey.reclaim.message], [0, "Reclaimed value: 1,000"]);
   // capture value 1200 clears the absolute floor 1000 (team 1)
   assert.deepEqual([byKey.cap.team, byKey.cap.message], [1, "Captured value: 1,200"]);
-  // handyman: team 1's 8000 hp repaired dwarfs team 0's 100
-  assert.deepEqual([byKey.handyman.team, byKey.handyman.message], [1, "HP repaired: 8,000"]);
+  // handyman: FW's Friendly Mechanic code - the TAP's synced repair value
+  // (9000, credited to the repairer) wins over the unsynced hp-poll
+  // heuristic (8000); FW's bar is the mean raw damage of the others (500)
+  assert.deepEqual([byKey.handyman.team, byKey.handyman.message], [1, "9,000 allied value repaired"]);
   // powerhouse: team 1's sustained energy income (12000 over 105 s = 114/s)
   assert.deepEqual([byKey.powerhouse.team, byKey.powerhouse.message], [1, "Peak income: 114/s"]);
   // head hunter: 3 commanders eliminated by team 1 clears the floor of 3
@@ -166,11 +173,18 @@ test("model: awards compute from eco/dmg/awds/deaths with ZK's qualification bar
   // executioner: team 1 destroyed the 3 commanders (3 x 1200 = 3600);
   // team 0's only kill is the 400-cost mex
   assert.deepEqual([byKey.executioner.team, byKey.executioner.message], [1, "Value destroyed: 3,600"]);
-  // attrition ace: VALUE killed/lost ratio (full def cost, ZK's unitValueKilled
-  // semantics) - team 1 killed 3600 (3 comms), lost 900 (mex 400 + tank 500)
-  // = 4.00; team 0's 400/3600 does not qualify
-  assert.deepEqual([byKey.attritionAce.team, byKey.attritionAce.message], [1, "Value killed/lost: 3,600/900 (4.00)"]);
-  assert.deepEqual(byKey.attritionAce.top, [{ team: 1, cum: 4, label: "3,600/900" }]);
+  // subsidization strategy (FW): tap assist metal 800 > mean damage 500
+  assert.deepEqual([byKey.assistant.team, byKey.assistant.message], [1, "800 metal used for assisting allies"]);
+  // economic powerhouse (FW): overdrive income 8/s from t=15 to t=105
+  // integrates to 720 metal > mean damage bar 500
+  assert.deepEqual([byKey.economist.team, byKey.economist.message], [1, "720 metal overdriven"]);
+  // missile marauder (FW): tap missile damage 2000 clears FW's 1000 floor
+  assert.deepEqual([byKey.missile.team, byKey.missile.message], [1, "Damaged value: 2,000"]);
+  // attrition ace (FW): value-killed/value-lost as a percentage - team 1
+  // killed 3600, lost 900 (mex 400 + tank 500) = 400.00%; team 0's
+  // 400/3600 does not clear FW's ratio > 1 floor
+  assert.deepEqual([byKey.attritionAce.team, byKey.attritionAce.message], [1, "Attrition rate: 400.00%"]);
+  assert.deepEqual(byKey.attritionAce.top, [{ team: 1, cum: 4, label: "400.00%" }]);
   // every custom award carries its top-3 for the card's runner-up line
   assert.ok(byKey.powerhouse.top[0].team === 1 && byKey.powerhouse.top.length >= 1, "powerhouse top ranks teams");
   assert.ok(byKey.executioner.top[0].team === 1 && byKey.executioner.top.length >= 2, "executioner top ranks both teams");
@@ -193,13 +207,13 @@ test("model: awards with no gameover stay empty-armed but never crash", async ()
 test("model: attrition ace qualifies a zero-loss team at ratio infinity", async () => {
   const fx = awardsFixture();
   // strip both deaths of team 1's units (its mex and the same-team tank):
-  // team 1 killed 3600 and lost nothing - ratio Infinity, no loss requirement
+  // team 1 killed 3600 and lost nothing - FW divides by max(lost, 1)
   fx.evnt.records = fx.evnt.records.filter(
     (r: { kind: string; unitID: number }) => !(r.kind === "death" && (r.unitID === 2 || r.unitID === 20)));
   const m = ZkrReplay.artifactToModel(fx);
   const a = m.awards.find((x: { key: string }) => x.key === "attritionAce")!;
-  assert.deepEqual([a.team, a.message], [1, "Value killed/lost: 3,600/0 (no losses)"]);
-  assert.deepEqual(a.top[0], { team: 1, cum: Infinity, label: "3,600/0" });
+  assert.deepEqual([a.team, a.message], [1, "Attrition rate: 360,000.00%"]);
+  assert.deepEqual(a.top[0], { team: 1, cum: 3600, label: "360,000.00%" });
 });
 
 test("model: powerhouse prefers income capacity over the throttled produced slope", async () => {

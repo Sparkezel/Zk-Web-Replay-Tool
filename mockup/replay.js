@@ -32,6 +32,9 @@
     "pwn", "navy", "air", "nux", "shell", "fire", "emp", "slow", "disarm", "t3",
     "cap", "share", "terra", "reclaim", "rezz", "vet", "ouch", "kam", "comm",
     "mex", "mexkill", "rage", "head", "dragon", "heart", "sweeper",
+    /* Future Wars categories (dev permission): tracked by the tap gadget
+       with FW's own callin code - repair / assistant / missile */
+    "repair", "assistant", "missile",
   ];
   /* every field the demo's team-stat stream carries - the eco graph's
      metric selector and the probe readout pick from these */
@@ -2492,6 +2495,10 @@
       const income = t.income || [];
       series.energyIncome = income.map((p) => [p[0], p[1] ?? 0]);
       series.metalIncome = income.map((p) => [p[0], p[2] ?? 0]);
+      /* overdrive metal component alone (4th income element, widget v2+):
+         FW's Economic Powerhouse integrates exactly this stream; rows
+         from older recordings carry 3 elements and read 0 */
+      series.metalOverdrive = income.map((p) => [p[0], p[3] ?? 0]);
       return { team: t.team, series };
     });
 
@@ -2639,6 +2646,21 @@
       return n > 0 ? sum / n : 0;
     };
     const awards = [];
+    /* synced award-point flow (GAWD section, award-tap gadget), grouped per
+       category: computed BEFORE the awards below because the FW-adopted
+       customs (tap repair / assistant / missile) prefer the tap's exact
+       synced numbers over the unsynced heuristics */
+    const awardTop = (() => {
+      const out = {};
+      const g = artifact.gawd ? artifact.gawd.records : null;
+      if (!g) return out;
+      for (let i = 0; i < g.n; i++) {
+        const name = AWARD_TAP_TYPE_NAMES[g.type[i]];
+        if (name === undefined) continue;
+        (out[name] = out[name] || []).push({ team: g.team[i], cum: g.cum[i] });
+      }
+      return out;
+    })();
     const maxTeamOf = (getVal) => {
       let best = null, bv = 0;
       for (const t of awardTeams) {
@@ -2688,18 +2710,32 @@
     absoluteMetric("heart", "Queen Heart Breaker", (t) => (chickenKills[t] && chickenKills[t].heart) || 0, 1, () => "The Chicken Queen has fallen");
     absoluteMetric("sweeper", "Land Sweeper", (t) => (chickenKills[t] && chickenKills[t].sweeper) || 0, 20, (v) => v + " Nests wiped out");
     {
-      /* handyman: most hp repaired; the bar is the mean of the other
-         teams' repair (the metric is HP, not damage, so ZK's raw-damage
-         mean would not fit) */
-      const w = maxTeamOf((t) => awdOf(t, AWD_F.repair));
-      if (w && w[1] > 0) {
-        let sum = 0, n = 0;
-        for (const t of awardTeams) {
-          if (t !== w[0] && awdOf(t, AWD_F.repair) > 0) { sum += awdOf(t, AWD_F.repair); n++; }
+      /* handyman (FW's Friendly Mechanic code): value repaired, credited
+         to the REPAIRER's team - the tap's synced AllowUnitBuildStep math
+         (part * maxHP/metalCost on other teams' units) when the game ran
+         with the tap; otherwise the unsynced hp-poll heuristic (credits
+         the repaired team, builder invisible to a widget). FW's bar: the
+         mean raw damage of the other teams (tap path only) */
+      const tapTop = awardTop.repair;
+      if (tapTop && tapTop.length > 0) {
+        const w = maxTeamOf((t) => (tapTop.find((r) => r.team === t) || { cum: 0 }).cum);
+        if (w && w[1] > meanRawExcept(w[0])) {
+          awards.push({ team: w[0], key: "handyman", name: "Handyman",
+            message: fmtA(w[1]) + " allied value repaired",
+            top: topTeamsOf((t) => (tapTop.find((r) => r.team === t) || { cum: 0 }).cum,
+              (t) => fmtA((tapTop.find((r) => r.team === t) || { cum: 0 }).cum)) });
         }
-        if (w[1] > (n > 0 ? sum / n : 0)) {
-          awards.push({ team: w[0], key: "handyman", name: "Handyman", message: "HP repaired: " + fmtA(w[1]),
-            top: topTeamsOf((t) => awdOf(t, AWD_F.repair), (t) => fmtA(awdOf(t, AWD_F.repair))) });
+      } else {
+        const w = maxTeamOf((t) => awdOf(t, AWD_F.repair));
+        if (w && w[1] > 0) {
+          let sum = 0, n = 0;
+          for (const t of awardTeams) {
+            if (t !== w[0] && awdOf(t, AWD_F.repair) > 0) { sum += awdOf(t, AWD_F.repair); n++; }
+          }
+          if (w[1] > (n > 0 ? sum / n : 0)) {
+            awards.push({ team: w[0], key: "handyman", name: "Handyman", message: "HP repaired: " + fmtA(w[1]),
+              top: topTeamsOf((t) => awdOf(t, AWD_F.repair), (t) => fmtA(awdOf(t, AWD_F.repair))) });
+          }
         }
       }
     }
@@ -2727,26 +2763,77 @@
       }
     }
     {
-      /* attrition ace: best value-killed / value-lost ratio; any team at
-         ratio >= 1.5 qualifies, INCLUDING zero-loss teams (ratio =
-         Infinity - "killed the most value while losing the least");
-         ties break by raw value killed. Full def cost, same semantics
-         as ZK's unitValueKilled */
+      /* attrition ace (FW's code): value-killed / value-lost ratio, shown
+         as a PERCENTAGE like endgame_graphs does; floor FW's absolute = 1
+         (ratio > 1.0); a zero-loss team divides by 1, exactly like FW's
+         lostValue guard, so "killed the most while losing the least"
+         qualifies with a huge percentage */
       const rank = [];
       for (const t of awardTeams) {
-        const k = valueKilled[t] || 0, l = valueLost[t] || 0;
-        const ratio = l > 0 ? k / l : Infinity;
-        if (ratio >= 1.5) rank.push({ team: t, kills: k, losses: l, ratio });
+        const k = valueKilled[t] || 0, l = Math.max(valueLost[t] || 0, 1);
+        const ratio = k / l;
+        if (ratio > 1) rank.push({ team: t, kills: k, losses: l, ratio });
       }
       if (rank.length > 0) {
         rank.sort((a, b) => (b.ratio - a.ratio) || (b.kills - a.kills));
         const w = rank[0];
+        const pct = (v) => (v * 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
         awards.push({
           team: w.team, key: "attritionAce", name: "Attrition Ace",
-          message: "Value killed/lost: " + fmtA(w.kills) + "/" + fmtA(w.losses)
-            + " (" + (w.losses > 0 ? w.ratio.toFixed(2) : "no losses") + ")",
-          top: rank.slice(0, 3).map((r) => ({ team: r.team, cum: r.ratio, label: fmtA(r.kills) + "/" + fmtA(r.losses) })),
+          message: "Attrition rate: " + pct(w.ratio),
+          top: rank.slice(0, 3).map((r) => ({ team: r.team, cum: r.ratio, label: pct(r.ratio) })),
         });
+      }
+    }
+    {
+      /* subsidization strategy (FW's assistant): metal spent assisting
+         other teams' units plus gifted metal - tap-only (synced callins),
+         zero on games without the tap in their chain. FW's bar: mean raw
+         damage of the other teams */
+      const tapTop = awardTop.assistant;
+      if (tapTop && tapTop.length > 0) {
+        const val = (t) => (tapTop.find((r) => r.team === t) || { cum: 0 }).cum;
+        const w = maxTeamOf(val);
+        if (w && w[1] > meanRawExcept(w[0])) {
+          awards.push({ team: w[0], key: "assistant", name: "Subsidization Strategy",
+            message: fmtA(w[1]) + " metal used for assisting allies",
+            top: topTeamsOf(val, (t) => fmtA(val(t))) });
+        }
+      }
+    }
+    {
+      /* economic powerhouse (FW's economist): cumulative metal gained via
+         overdrive - integrates the widget's per-15s overdrive income
+         stream exactly like FW's endgame_graphs accumulates the rate.
+         FW's bar: mean raw damage of the other teams */
+      const odCum = (team) => {
+        const s = ecoSeriesByTeam[team];
+        const pts = s ? s.series.metalOverdrive : null;
+        if (!pts || pts.length === 0) return 0;
+        let sum = 0;
+        for (let i = 1; i < pts.length; i++) sum += pts[i][1] * (pts[i][0] - pts[i - 1][0]);
+        return sum;
+      };
+      const w = maxTeamOf(odCum);
+      if (w && w[1] > meanRawExcept(w[0])) {
+        awards.push({ team: w[0], key: "economist", name: "Economic Powerhouse",
+          message: fmtA(w[1]) + " metal overdriven",
+          top: topTeamsOf(odCum, (t) => fmtA(odCum(t))) });
+      }
+    }
+    {
+      /* missile marauder (FW's missile): cost-scaled damage dealt by
+         missile units (silo warheads, Scylla torpedoes) - tap-only
+         (synced UnitDamaged); FW's absolute floor is 1000 */
+      const tapTop = awardTop.missile;
+      if (tapTop && tapTop.length > 0) {
+        const val = (t) => (tapTop.find((r) => r.team === t) || { cum: 0 }).cum;
+        const w = maxTeamOf(val);
+        if (w && w[1] > 1000) {
+          awards.push({ team: w[0], key: "missile", name: "Missile Marauder",
+            message: "Damaged value: " + fmtA(w[1]),
+            top: topTeamsOf(val, (t) => fmtA(val(t))) });
+        }
       }
     }
 
@@ -2770,8 +2857,9 @@
          the team timeline consumers read it */
       gaiaTeam, teamLog: transfersByUnit,
       gameOverTm: gameOverFrame >= 0 ? gameOverFrame / 30 : -1,
-      /* end-of-game awards (awards.lua's categories + handyman /
-         powerhouse / attrition ace / executioner); the page reveals the
+      /* end-of-game awards (awards.lua's categories + the customs:
+         handyman, powerhouse, executioner, attrition ace and the
+         FW-adopted assistant / economist / missile); the page reveals the
          panel only past gameOverTm to keep the winner a secret */
       awards,
       /* official autohost awards (OAWD), player-resolved with teams;
@@ -2779,19 +2867,11 @@
       officialAwards,
       /* synced award-point flow (GAWD section, award-tap gadget): the game's
          own accumulator trimmed to the top 3 teams per category — carries
-         slow/disarm/terra/rezz/vet, which the unsynced widget cannot see.
-         awardTop = { [category]: [{team, cum}...] }, no UI yet */
-      awardTop: (() => {
-        const out = {};
-        const g = artifact.gawd ? artifact.gawd.records : null;
-        if (!g) return out;
-        for (let i = 0; i < g.n; i++) {
-          const name = AWARD_TAP_TYPE_NAMES[g.type[i]];
-          if (name === undefined) continue;
-          (out[name] = out[name] || []).push({ team: g.team[i], cum: g.cum[i] });
-        }
-        return out;
-      })(),
+         slow/disarm/terra/rezz/vet, which the unsynced widget cannot see,
+         plus FW's repair/assistant/missile when the tap tracked them.
+         awardTop = { [category]: [{team, cum}...] }, computed above the
+         awards so the FW customs can read the exact synced numbers */
+      awardTop,
       startPolys,
       teamNames, teamMeta, allyNames, players, chatData,
       votes, metalSpots,
