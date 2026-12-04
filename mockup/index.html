@@ -176,6 +176,22 @@
   /* the 1px player separators only return once a player is fully dead
      (the blacked-out bar carries the row) - living players sit flush */
   .army-blk.dead .army-p{border-bottom:1px solid #30373b}
+  /* dead-only unit types (shown with the dead-units toggle): greyed pic */
+  .uarm-dead img{filter:grayscale(1) brightness(.55)}
+  /* the mobile army starts its own line inside the tiles flexbox */
+  .p-icons .p-brk{flex-basis:100%;height:0}
+  /* the player tracker: bottom right of the map window, above the canvas */
+  .pt-wrap{position:absolute;right:12px;bottom:12px;z-index:7;width:280px;max-width:44%;
+    background:rgba(13,17,19,.93);border:1px solid var(--line);border-radius:6px;
+    box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:auto}
+  .pt-head{display:flex;justify-content:space-between;align-items:center;gap:6px;
+    padding:4px 6px;border-bottom:1px solid var(--line)}
+  .pt-btn{background:#1a1f22;border:1px solid var(--line);color:#c4ccd1;border-radius:4px;
+    font-size:11px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+  .pt-btn:hover{color:#fff}
+  .pt-btn.on{background:#263135;color:#fff;border-color:#4d9663}
+  .pt-body{max-height:280px;overflow-y:auto;padding:2px 6px 6px}
+  .pt-body:empty{display:none}
   .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
@@ -291,7 +307,17 @@
                second side (nothing to compare) -->
           <div id="cmpHud"></div>
           <button id="cfgBtn" class="cfg-btn" title="display settings">&#9881;&#65038;</button>
-          <div id="cfgMenu" class="cfg-menu">
+          <!-- player tracker (bottom right): the pipette picks players
+               straight off the map, X clears them; each tracked player
+               renders like an army-tab block, scrollable past a cap -->
+          <div id="ptWrap" class="pt-wrap">
+            <div class="pt-head">
+              <button id="ptPick" class="pt-btn" title="pick players: click, then tap any of their units on the map">&#8982;&#65038; pick player</button>
+              <button id="ptClear" class="pt-btn" title="clear tracked players">&#10005;</button>
+            </div>
+            <div class="pt-body" id="ptBody"></div>
+          </div>
+          <div id="cfgMenu" class="cfg-menu open">
             <label class="chip"><input type="checkbox" id="wrecks" checked> wrecks</label>
             <label class="chip"><input type="checkbox" id="wreckZones"> wrk zones</label>
             <label class="chip"><input type="checkbox" id="shields" checked> shields</label>
@@ -384,6 +410,9 @@
       <div class="panel">
         <h2>Army</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
+          <!-- dead units off by default: all-dead types hide, counts
+               show alive only; on, dead types show greyed with g/r -->
+          <label class="chip" style="display:inline-block;margin:6px 0 0 10px"><input type="checkbox" id="armyDead"> dead units</label>
           <div id="armyRows"></div>
           <!-- the army-tile hover card fills this from JS (wikiTipShow) -->
           <div id="wikiTip"></div>
@@ -474,6 +503,22 @@ var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbui
    value first, combat value last, the growing part at the very end
    (armyBarAt in replay.js) */
 var ARMY_SEG=[["other","#e0c33c"],["econ","#4ecb4e"],["defense","#4d8dff"],["army","#ff5050"],["prod","#8a9096"]];
+/* dead-units toggle (off by default): all-dead types hide and counts
+   read alive-only; on, dead types show greyed with their g/r counts */
+var ARMY_DEAD=false;
+/* tile display order: commander first, then factories, economy,
+   defense, other statics on the first line; the mobile ARMY starts a
+   new line sorted most-expensive-first */
+function armyTileRank(r){
+  var ic=String(r.icon||"").toLowerCase(),nm=String(r.def||"").toLowerCase();
+  if(ic.indexOf("commander")===0)return 0;
+  var vc=ZkrReplay.armyClassOf(r.def,r.icon);
+  if(vc==="army")return 5;
+  if(ic.indexOf("fac")===0||/factory|gantry|hub/.test(nm))return 1;
+  if(vc==="econ")return 2;
+  if(vc==="defense")return 3;
+  return 4;
+}
 var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
   amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1,scoutplane:1};
 /* NO blanket *scout* rule: every scout-icon unit is an armed raider (Dart,
@@ -1985,7 +2030,7 @@ function draw(model,tm){profSeg("backdrop");
     }
   }
   profSeg("dom-stats");
-  renderUnitStats(model,liveStats,tm);
+  if(panelVisible("unitCounts"))renderUnitStats(model,liveStats,tm);
   document.getElementById("frameInfo").textContent="frame "+Math.round(tm*30);
   document.getElementById("clock").textContent=fmt(tm)+" / "+fmt(model.END);
   document.getElementById("timeline").value=Math.min(tm,model.END);
@@ -2513,12 +2558,28 @@ function armyBlkHtml(model,team,tm){
   {
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
-    /* tiles grouped in the BAR's segment order: other, econ, defense,
-       army - the bar reads top-down onto the tiles below it */
-    var VC_ORDER={other:0,econ:1,defense:2,army:3};
+    /* the def cost/hp cache must exist before the sort (the army line
+       orders by metal cost) - it used to build lazily inside the tile
+       loop, after the ordering had already happened */
+    if(!model._defCH){model._defCH={};
+      model.units.forEach(function(vu){
+        if(vu.def&&model._defCH[vu.def]===undefined)
+          model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.maxHp?Math.round(vu.maxHp):0};
+      });}
+    /* dead-units toggle off: a type that exists only as losses hides
+       entirely; on, it shows with a greyed pic and its g/r counts */
+    if(!ARMY_DEAD)rows=rows.filter(function(r){return r.built>0||r.nb>0;});
+    /* tiles grouped: commander, factories, econ, defense, other
+       statics, then the mobile army on its own line, most expensive
+       first */
     rows.sort(function(a,b){
-      return (VC_ORDER[ZkrReplay.armyClassOf(a.def,a.icon)]-VC_ORDER[ZkrReplay.armyClassOf(b.def,b.icon)])||
-        b.built-a.built||b.lost-a.lost;
+      var ra=armyTileRank(a),rb=armyTileRank(b);
+      if(ra!==rb)return ra-rb;
+      if(ra===5){
+        var ca=(model._defCH[a.def]||{}).c||0,cb=(model._defCH[b.def]||{}).c||0;
+        if(cb!==ca)return cb-ca;
+      }
+      return b.built-a.built||b.lost-a.lost;
     });
     /* the value bar: that player's CURRENT army value, segments in
        display order (other, econ, defense, army, in-construction) with
@@ -2552,6 +2613,8 @@ function armyBlkHtml(model,team,tm){
     html+='<div class="army-blk'+(bt<=0?" dead":"")+'">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
       teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
     rows.forEach(function(r){
+      /* the mobile army opens its own line (once) */
+      if(!r._brk&&armyTileRank(r)===5){r._brk=1;html+='<span class="p-brk"></span>';}
       var pic=ZkrReplay.unitPicFor(r.def);
       var psrc=pic&&pic.src?pic.src:"";
       var fsrc="";
@@ -2569,11 +2632,6 @@ function armyBlkHtml(model,team,tm){
       }
       var rcls=HAZARD_ICONS[r.icon]?"hz":(isSilverIcon(r.icon)?"sv":
         (ZkrReplay.unitValueClass(r.def,r.icon)==="combat"?"cb":""));
-      if(!model._defCH){model._defCH={};
-        model.units.forEach(function(vu){
-          if(vu.def&&model._defCH[vu.def]===undefined)
-            model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.maxHp?Math.round(vu.maxHp):0};
-        });}
       var ch=model._defCH[r.def];
       var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
       var vc=ZkrReplay.armyClassOf(r.def,r.icon);
@@ -2588,11 +2646,14 @@ function armyBlkHtml(model,team,tm){
         if(r.built>0)smallBc='<i class="bc-pie" title="'+r.nb+' building" style="background:conic-gradient(rgba(255,255,255,.75) '+deg+'deg,rgba(38,48,58,.45) 0deg)"></i>';
         else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(rgba(255,255,255,.55) '+deg+'deg,rgba(38,48,58,.18) 0deg)"></i>';
       }
-      html+='<div class="uarm" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
+      /* dead-only type (visible with the toggle on): greyed pic */
+      var deadCls=r.built===0&&r.nb===0?" uarm-dead":"";
+      html+='<div class="uarm'+deadCls+'" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
         '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+bigBc+'</span>'+
-        '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span>'+smallBc+'</span></div>';
+        '<span class="cnt"><span class="g">'+r.built+'</span>'+
+        (ARMY_DEAD?'<span class="sl">/</span><span class="r">'+r.lost+'</span>':'')+smallBc+'</span></div>';
     });
     html+="</span></div></div>";
   }
@@ -2732,7 +2793,33 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco-graph");drawEco(MODEL,t);profSeg("army");renderArmy(MODEL,t);profSeg("cmp-hud");updateCmpHud(MODEL,t);profDone();profUI();}
+/* ---- offscreen panels: skipped until visible --------------------------------
+   the DOM panels (feed/chat/eco/army/stats/comparison) cost ~a third of
+   every frame on a big game, all to update elements the user cannot
+   see. An IntersectionObserver tracks each panel's viewport overlap
+   (with slack) and drawFrame skips the offscreen ones; anything unknown
+   (no observer, or a panel never measured) renders as before. The map
+   canvas itself is the biggest single cost and can't be skipped while
+   on screen; a hidden browser tab already stops rAF entirely */
+var VIS={};
+(function(){
+  if(typeof IntersectionObserver==="undefined")return;
+  var io=new IntersectionObserver(function(entries){
+    entries.forEach(function(en){VIS[en.target.id]=en.isIntersecting;});
+  },{rootMargin:"160px 0px"});
+  ["feed","chat","eco","armyRows","unitCounts","cmpHud"].forEach(function(id){
+    var el=document.getElementById(id);if(el)io.observe(el);
+  });
+})();
+function panelVisible(id){return VIS[id]!==false;}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);
+  profSeg("feed");if(panelVisible("feed"))renderFeed(MODEL,t);
+  profSeg("chat");if(panelVisible("chat"))renderChat(MODEL,t);
+  profSeg("eco-graph");if(panelVisible("eco"))drawEco(MODEL,t);
+  profSeg("army");if(panelVisible("armyRows"))renderArmy(MODEL,t);
+  profSeg("ptrack");renderPTrack(MODEL,t);
+  profSeg("cmp-hud");if(panelVisible("cmpHud"))updateCmpHud(MODEL,t);
+  profDone();profUI();}
 
 /* end-of-game awards: ZK's own categories plus the customs (handyman,
    powerhouse, attrition ace, executioner, and the FW-adopted assistant /
@@ -2925,6 +3012,66 @@ if(cfgBtn&&cfgMenu){
   });
 }
 
+/* ---- player tracker (bottom right of the map) --------------------------
+   the pipette arms pick mode: tap any unit on the map and its OWNER
+   joins the tracker, rendered exactly like an army-tab block (bar +
+   tiles + hover card). X clears every tracked player. The body scrolls
+   vertically past its cap so a full FFA stays usable */
+var PT_SET={},PT_PICK=false;
+function renderPTrack(model,tm){
+  var body=document.getElementById("ptBody");if(!body||!model)return;
+  var keys=Object.keys(PT_SET).map(Number).sort(function(a,b){return a-b;});
+  var sig=keys.join(",")+":"+Math.floor(tm*2)+":"+model.units.length;
+  if(body._sig===sig)return;body._sig=sig;
+  if(!keys.length){body.innerHTML="";return;}
+  body.innerHTML=keys.map(function(k){return armyBlkHtml(model,k,tm)||"";}).join("");
+  armyLabelPass(body);
+}
+(function(){
+  var pick=document.getElementById("ptPick"),clr=document.getElementById("ptClear"),
+      body=document.getElementById("ptBody");
+  if(pick)pick.onclick=function(){
+    PT_PICK=!PT_PICK;
+    pick.classList.toggle("on",PT_PICK);
+    cv.style.cursor=PT_PICK?"crosshair":"";
+  };
+  if(clr)clr.onclick=function(){
+    PT_SET={};PT_PICK=false;
+    if(pick){pick.classList.remove("on");}
+    cv.style.cursor="";
+    if(body){body.innerHTML="";body._sig=null;}
+    drawFrame();
+  };
+  /* the hover card is delegated here too - tracked blocks behave like
+     the army tab's tiles */
+  if(body&&!body._wtBound){body._wtBound=true;
+    body.addEventListener("mouseover",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&tile!==body._wt){body._wt=tile;wikiTipShow(tile,e);}
+      else if(!tile&&body._wt){body._wt=null;wikiTipHide();}
+    });
+    body.addEventListener("mousemove",function(e){if(body._wt)wikiTipMove(e);});
+    body.addEventListener("mouseout",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget))){body._wt=null;wikiTipHide();}
+    });
+    body.addEventListener("mouseleave",function(){body._wt=null;wikiTipHide();});
+  }
+})();
+
+/* dead-units toggle: invalidates both army surfaces on switch */
+(function(){
+  var el=document.getElementById("armyDead");
+  if(el&&!el._bound){el._bound=true;
+    el.onchange=function(){
+      ARMY_DEAD=el.checked;
+      var rows=document.getElementById("armyRows");if(rows)rows._armySig=null;
+      var body=document.getElementById("ptBody");if(body)body._sig=null;
+      drawFrame();
+    };
+  }
+})();
+
 /* fullscreen toggle: the whole replay PANEL (stage + seek controls) fills
    the screen via the Fullscreen API; when the API is missing or refuses
    (old browsers, sandboxed iframes) the same layout applies via a fixed
@@ -3059,6 +3206,17 @@ function zoomAt(sx,sy,factor){
       var d=Math.hypot(ux-p[0],uy-p[1]);
       if(d<bd){bd=d;best=u;}
     });
+    /* pipette mode: the tap claims the tapped unit's OWNER for the
+       tracker instead of selecting the unit */
+    if(PT_PICK){
+      if(best&&bd<=Math.max(16*DPR,14*VIEW.z)){
+        var ptTeam=ZkrReplay.teamAt(best,t);
+        if(ptTeam!==undefined&&ptTeam!==null)PT_SET[ptTeam]=1;
+        var ptb=document.getElementById("ptBody");if(ptb)ptb._sig=null;
+      }
+      if(!playing)drawFrame();
+      return;
+    }
     SEL=(best&&bd<=Math.max(16*DPR,14*VIEW.z))?best:null;
     if(!playing)drawFrame();
   });
@@ -3186,6 +3344,9 @@ function renderUnitStats(model,live,tm){
 function installModel(model){
   MODEL=model;
   SEL=null; /* the old replay's selected unit must not keep drawing */
+  PT_SET={};PT_PICK=false; /* tracked players die with their replay */
+  var ptb0=document.getElementById("ptBody");if(ptb0){ptb0.innerHTML="";ptb0._sig=null;}
+  var ptp0=document.getElementById("ptPick");if(ptp0)ptp0.classList.remove("on");
   resetView(); /* each replay starts unzoomed and centered */
   /* battle header: room name and matchmaking type from the catalog entry,
      roster badge = participants + spectators straight from the roster */

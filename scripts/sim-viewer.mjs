@@ -275,6 +275,32 @@ try {
   byIdReal("hpv2").checked = false;
 }
 
+// army-tab + tracker probes: the dead-units toggle defaults OFF (no red
+// counts, no dead-only tiles), the commander leads each block, the mobile
+// army sits on its own line, and the player tracker renders army blocks
+try {
+  const rowsEl = byIdReal("armyRows");
+  const rowsHtml = String(rowsEl.innerHTML || "");
+  const blk = rowsHtml.match(/class="uarm[^"]*" data-vc="[^"]*" data-nm="[^"]*" data-def="([^"]*)"/);
+  console.log("army probes: deadToggle=" + (/id="armyDead"/.test(html) && !/id="armyDead"[^>]*checked/.test(html)) +
+    " cfgOpen=" + /cfg-menu open/.test(html) +
+    " redCounts=" + (rowsHtml.match(/class="r"/g) || []).length +
+    " lineBreaks=" + (rowsHtml.match(/class="p-brk"/g) || []).length +
+    " firstTile=" + (blk ? blk[1] : "none"));
+  globalThis.PT_SET = { 0: 1 };
+  if (typeof globalThis.renderPTrack === "function") {
+    globalThis.renderPTrack(globalThis.MODEL, 600);
+    console.log("tracker probes: blocks=" +
+      (String(byIdReal("ptBody").innerHTML || "").match(/class="army-blk/g) || []).length);
+  } else {
+    console.error("ARMY PROBE FAILED: renderPTrack missing");
+    process.exit(8);
+  }
+} catch (e) {
+  console.error("ARMY PROBES THREW:", e.stack ?? e);
+  process.exit(8);
+}
+
 // ZKR_PROFILE=1: rank the page's own PROF segments over a burst of frames at
 // the current position - PROF.agg holds the last >=700 ms profiling window,
 // which is exactly the hotspot list we want for the perf pass
