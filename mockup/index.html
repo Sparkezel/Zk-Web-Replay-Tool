@@ -14,12 +14,6 @@
   body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
   a{color:#7fc454;text-decoration:none}
 
-  /* ---- top nav (zero-k.info style) ---- */
-  .navbar{background:#151a1c;border-bottom:2px solid var(--accent2);display:flex;align-items:center;gap:22px;padding:0 18px;height:46px}
-  .navbar .logo{font-weight:800;letter-spacing:1px;color:var(--accent);font-size:16px}
-  .navbar a{color:#aab4ba;font-size:13px}
-  .navbar a:hover{color:var(--accent)}
-  .nav-right{margin-left:auto;display:flex;gap:14px;align-items:center}
   .nav-right input{background:#0f1314;border:1px solid var(--line);color:var(--txt);padding:3px 8px;font-size:12px;width:110px;border-radius:3px}
 
   .wrap{max-width:none;margin:0 auto;padding:18px} /* full screen width - the old 1180px cap left half the screen dead; the canvas backing store follows its CSS box (fitCanvas) */
@@ -31,7 +25,7 @@
   .badge{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11.5px;background:var(--panel2);border:1px solid var(--line);color:var(--dim)}
   .badge.win{border-color:var(--accent2);color:var(--accent)}
 
-  .grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}
+  .grid{display:grid;grid-template-columns:minmax(420px,1fr) 320px;gap:16px}
   @media(max-width:980px){.grid{grid-template-columns:1fr}}
 
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:16px}
@@ -43,6 +37,25 @@
   .panel.collapsed h2::after{content:"▸"}
   .panel.collapsed > *:not(h2){display:none}
   .panel h2{margin:0;padding:9px 14px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line)}
+  /* closable panels: the X is a quiet square chip at rest that only
+     wakes on hover (a muted red, the palette's "loss" accent); the
+     collapse chevron keeps its float beside it */
+  .panel.panel-closed{display:none}
+  /* filled at rest so the X reads as a button against the header, not
+     as stray text next to the collapse chevron */
+  .panel-x{float:right;width:18px;height:18px;margin:0 6px 0 0;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+    background:#232a2f;border:1px solid #3f4a52;border-radius:4px;
+    color:#8a959c;font-size:10px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  .panel-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
+  /* the tracker's per-player remove chip (right of the nick) */
+  .p-x{margin-left:6px;width:14px;height:14px;flex:none;
+    display:inline-flex;align-items:center;justify-content:center;padding:0;
+    background:#232a2f;border:1px solid #3f4a52;border-radius:4px;
+    color:#8a959c;font-size:9px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  .p-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
   .panel .bd{padding:12px 14px}
   table.meta{border-collapse:collapse;width:100%;font-size:13px}
   table.meta td{padding:4px 8px;border-bottom:1px solid #30373b}
@@ -53,25 +66,84 @@
 
   /* ---- replay stage ---- */
   .stage{position:relative;background:#101416}
-  canvas#replay{display:block;width:100%;height:690px;touch-action:none;-webkit-user-select:none;user-select:none}
+  /* touch-action is managed per-frame by draw(): "pan-y" while the whole
+     map is visible (phones can scroll the page), "none" once zoomed in
+     (the canvas owns the gesture for panning). The min sizes keep the map
+     usable no matter what collapses around it */
+  canvas#replay{display:block;width:100%;height:690px;min-width:320px;min-height:420px;touch-action:pan-y;-webkit-user-select:none;user-select:none}
   .stage .overlay-tl{position:absolute;top:10px;left:12px;font-size:12px;color:#c4ccd1;text-shadow:0 1px 2px #000;background:rgba(0,0,0,.35);padding:4px 10px;border-radius:4px}
   /* the gear menu: all display toggles, stacked vertically, top right of
      the map window; opens/closes on the button */
   /* the comparison HUD: one row per stat, total on the label line,
      the two sides' share percentages flanking the bar; green = allyteam
      0's side, red = the other (same colours as the startbox fill) */
-  #cmpHud{position:absolute;left:12px;top:44px;z-index:5;width:230px;
-    display:flex;flex-direction:column;gap:8px;pointer-events:none}
-  #cmpHud .cmp-row{background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 8px}
+  /* the stats window: drag by its body, X in the corner closes it; the
+     bars carry 10% tick markers over the segments */
+  .cmp-wrap{position:absolute;left:12px;top:44px;z-index:5;width:230px;cursor:grab;
+    /* one low-opacity plate behind the whole window (topbar + rows) so
+       the bars read as connected when rows close and the box shrinks;
+       the rows keep their own stronger panels on top of it */
+    background:rgba(13,17,20,.2);border-radius:6px;
+    /* a drag surface must not select its own text (the map canvas got the
+       same two guards when it became draggable) and a touch drag moves
+       the window, not the page */
+    user-select:none;-webkit-user-select:none;touch-action:none;
+    display:flex;flex-direction:column}
+  .cmp-topbar{display:flex;justify-content:space-between;align-items:center;gap:6px;
+    padding:4px 6px;border-bottom:1px solid var(--line);
+    font-size:10.5px;font-weight:700;color:#9fb0b8;letter-spacing:.5px}
+  .cmp-topbar span:first-child{flex:1}
+  /* the gear's stat-row menu: settings-menu style, under the topbar's
+     right edge */
+  .cmp-rows-menu{display:none;position:absolute;top:100%;right:0;z-index:9;min-width:150px;
+    background:rgba(20,24,26,.97);border:1px solid var(--line);border-radius:6px;padding:6px;
+    flex-direction:column;gap:4px}
+  .cmp-rows-menu.open{display:flex}
+  .cmp-rows-menu .cmp-row-toggle{display:flex;align-items:center;gap:6px;font-size:11px;
+    color:#c4ccd1;cursor:pointer;padding:3px 6px;border-radius:4px}
+  .cmp-rows-menu .cmp-row-toggle:hover{background:#1d2225;color:#fff}
+  .cmp-wrap.dragging{cursor:grabbing}
+  .cmp-wrap.panel-closed{display:none}
+  /* the window's own close/gear chips ride the topbar; X chips rest on
+     a FILLED background so they read as buttons against their tab,
+     waking to the loss-red on hover */
+  .cmp-x{width:18px;height:18px;
+    display:inline-flex;align-items:center;justify-content:center;padding:0;
+    background:#232a2f;border:1px solid #3f4a52;border-radius:4px;
+    color:#8a959c;font-size:10px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  .cmp-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
+  #cmpHud{display:flex;flex-direction:column;gap:8px}
+  #cmpHud .cmp-row{position:relative;background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 22px 6px 8px}
+  /* per-row hide button (restored from the page-head dropdown or the
+     window's gear menu): ~20% bigger than before, filled at rest */
+  #cmpHud .cmp-row-x{position:absolute;top:3px;right:3px;width:16px;height:16px;
+    display:inline-flex;align-items:center;justify-content:center;padding:0;
+    background:#232a2f;border:1px solid #3f4a52;border-radius:4px;
+    color:#8a959c;font-size:10px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  #cmpHud .cmp-row-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
   #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
   #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
   /* per-side values ride the label line in their own side colour */
   #cmpHud .cmp-top .cmp-side{font-weight:700;margin-left:9px}
   #cmpHud .cmp-line{display:flex;align-items:center;gap:6px}
   #cmpHud .cmp-pct{font-size:10px;font-weight:700;width:34px;flex:none;text-align:center}
-  #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
+  #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126;position:relative}
+  /* 10% read markers: dark ticks every tenth over the coloured split */
+  #cmpHud .cmp-bar::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(90deg,rgba(0,0,0,.35) 1px,transparent 1px);
+    background-size:10% 100%}
   .cfg-btn{position:absolute;top:10px;right:12px;z-index:6;width:32px;height:30px;border-radius:4px;
     border:1px solid var(--line);background:rgba(20,24,26,.8);color:#c4ccd1;font-size:15px;cursor:pointer;line-height:1}
+  /* the loading veil: z above every stage overlay (menu 6, tracker 7),
+     blocks map interaction until the new game is actually ready */
+  .load-veil{position:absolute;inset:0;z-index:20;background:rgba(13,17,20,.96);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+    color:#c4ccd1;font-size:13px;letter-spacing:.4px}
+  .load-spin{width:34px;height:34px;border-radius:50%;border:3px solid #2c3438;
+    border-top-color:#4d9663;animation:loadspin 1s linear infinite}
+  @keyframes loadspin{to{transform:rotate(360deg)}}
   .cfg-btn:hover{background:#1d2225;color:#fff}
   .cfg-menu{position:absolute;top:46px;right:12px;z-index:6;display:none;flex-direction:column;gap:8px;
     background:rgba(20,24,26,.95);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:170px}
@@ -159,20 +231,68 @@
      auto = intrinsic 760) could never shrink and fell outside its box
      on narrow windows. The graph is BIG - map-sized, one line per
      team/player - so every line of a 20-team game fits readably */
-  .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+  .eco{display:flex;flex-direction:column;gap:6px;align-items:stretch;position:relative}
   .eco canvas{width:100%;height:440px;background:#14181a;border:1px solid var(--line);border-radius:4px}
   .eco .eco-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  /* the metric popup: settings-menu style - one click switches the
-     category */
-  .eco-pop-wrap{position:relative}
-  .eco-pop{display:none;position:absolute;top:36px;left:0;z-index:9;min-width:150px;
-    background:rgba(20,24,26,.97);border:1px solid var(--line);border-radius:6px;padding:6px}
-  .eco-pop.open{display:block}
-  .eco-item{display:block;padding:6px 10px;border-radius:4px;font-size:12px;color:#c4ccd1;cursor:pointer}
-  .eco-item:hover{background:#1d2225;color:#fff}
+  /* the metric strip is part of the graph: flat chips, one click = switch */
+  .eco-tabs{display:flex;flex-wrap:wrap;gap:5px}
+  .eco-tab{padding:4px 10px;border-radius:10px;font-size:11.5px;color:#c4ccd1;cursor:pointer;
+    background:#1a1f22;border:1px solid var(--line);white-space:nowrap}
+  .eco-tab:hover{color:#fff;border-color:#3a444a}
+  .eco-tab.on{background:#263135;color:#fff;border-color:#4d9663}
+  /* hover probe: absolute panel inside the eco box, never interactive */
+  .eco-tip{display:none;position:absolute;z-index:9;pointer-events:none;max-width:280px;
+    background:rgba(12,15,17,.94);border:1px solid rgba(255,255,255,.15);border-radius:5px;
+    padding:7px 9px;font-size:11.5px;color:#e8ecef;line-height:1.55;box-shadow:0 3px 12px rgba(0,0,0,.4)}
   /* per-player army rows: unit pics with the alive count badged INSIDE
      the icon's bottom-right, white on a 1px black border */
-  .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
+  .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;flex-wrap:wrap}
+  /* the 1px player separators only return once a player is fully dead
+     (the blacked-out bar carries the row) - living players sit flush */
+  .army-blk.dead .army-p{border-bottom:1px solid #30373b}
+  /* dead-only unit types (shown with the dead-units toggle): greyed pic */
+  .uarm-dead img{filter:grayscale(1) brightness(.55)}
+  /* the mobile army starts its own line inside the tiles flexbox */
+  .p-icons .p-brk{flex-basis:100%;height:0}
+  /* the player tracker: bottom right of the map window, above the
+     canvas; a flex column so a resized height flexes the body; drag
+     by the head, resize by the corner grip */
+  .pt-wrap{position:absolute;right:12px;bottom:12px;z-index:7;width:280px;max-width:44%;
+    background:rgba(13,17,19,.93);border:1px solid var(--line);border-radius:6px;
+    box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:auto;
+    display:flex;flex-direction:column;min-width:280px;min-height:0}
+  .pt-head{display:flex;justify-content:space-between;align-items:center;gap:6px;
+    padding:4px 6px;border-bottom:1px solid var(--line);flex-wrap:wrap;
+    cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+  /* the resize grip: bottom-right corner, diagonal hatch; a drag
+     surface too, so it carries the same select/touch guards */
+  .pt-grip{position:absolute;right:1px;bottom:1px;width:15px;height:15px;cursor:nwse-resize;
+    user-select:none;-webkit-user-select:none;touch-action:none;border-bottom-right-radius:6px;
+    background:linear-gradient(135deg,transparent 0 45%,#3a444a 45% 55%,transparent 55% 65%,
+      #3a444a 65% 75%,transparent 75% 85%,#3a444a 85% 95%,transparent 95% 100%)}
+  .pt-btn{background:#1a1f22;border:1px solid var(--line);color:#c4ccd1;border-radius:4px;
+    font-size:11px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+  .pt-btn:hover{color:#fff}
+  .pt-btn.on{background:#263135;color:#fff;border-color:#4d9663}
+  .pt-body{max-height:280px;overflow-y:auto;overflow-x:hidden;padding:2px 6px 6px;
+    display:flex;flex-direction:column;gap:4px}
+  .pt-body:empty{display:none}
+  /* a resized height replaces the 280px body cap and flexes to fill */
+  .pt-wrap.pt-sized .pt-body{max-height:none;flex:1 1 auto}
+  /* wide tracker (past 1.5x of the 1080p default 280px = 420px): the
+     tracked players flow in two vertical columns */
+  #ptBody.pt-wide{flex-direction:row;flex-wrap:wrap;align-items:flex-start}
+  #ptBody.pt-wide .army-blk{width:calc(50% - 3px);flex:none}
+  /* tracker tiles are ~half the army tab's: the panel is an overlay, it
+     must never eat the map */
+  #ptBody .uarm{margin:1px 4px 2px 0}
+  #ptBody .uarm img{width:22px;height:17.5px}
+  #ptBody .uarm-n{width:22px;height:17.5px;line-height:17.5px;font-size:8px}
+  #ptBody .uarm .cnt{font-size:10px;line-height:12px}
+  #ptBody .uf{padding:1px}
+  #ptBody .bc-big{inset:0.5px}
+  /* compact mode: radar icons instead of unit pics, square and smaller */
+  #ptBody .uarm.cmp img{width:18px;height:18px}
   .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
@@ -217,11 +337,17 @@
   .army-cell{min-width:0}
   /* the divider between the two sides: the middle gap becomes a rule */
   .army-row .army-cell+.army-cell{border-left:1px solid var(--line);padding-left:16px}
-  .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
+  .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px;text-align:center}
   .army-blk{padding:2px 0 6px}
   .army-bar-wrap{position:relative;margin-bottom:13px;padding-top:12px;overflow:hidden}
   .army-bar{display:flex;width:100%;height:14px;border-radius:2px;overflow:hidden;background:#1b2126}
+  /* a player who lost every unit keeps their block: the bar blacks out
+     so the column never reflows as players die */
+  .army-bar-dead{background:#05070a}
   .army-seg{position:relative;min-width:2px}
+  /* the in-construction segment wears black diagonal stripes over its
+     grey, telling "money in the oven" apart from owned value */
+  .army-seg-prod{background:repeating-linear-gradient(45deg,#8a9096 0 5px,#14171a 5px 10px)}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
   /* the segment's TOTAL metal value rides ABOVE the bar (it clipped
      top and bottom inside the old 7px bar); k-formatted above 1000 */
@@ -245,24 +371,18 @@
 </head>
 <body>
 
-<nav class="navbar">
-  <span class="logo">Zero-K</span>
-  <a href="#">Home</a><a href="#">Play</a><a href="#">Maps</a><a href="#">Replays</a>
-  <a href="#">Units</a><a href="#">Forum</a><a href="#">Clans</a>
-  <span class="nav-right">
-    <a href="#">Wiki</a><a href="#">PlanetWars</a><a href="#">Donate</a>
-    <input placeholder="Search…">
-  </span>
-</nav>
-
 <div class="wrap">
   <div class="crumbs">Home › Replays › Battle detail</div>
   <div class="mock-note">⚠ Mockup – layout exploration for the battle-result page. The replay stage renders <code>battle4.zkr</code> (the pre-simulated artifact produced by the resim daemon) when placed next to this page; without it, synthetic preview data is shown.</div>
 
+  <!-- battle header: room name + matchmaking type + roster size, all
+       filled from the loaded replay's catalog entry and roster -->
   <div class="head">
     <h1 id="battleTitle">[A] Teams All Welcome #1</h1>
-    <span class="badge">Casual</span>
-    <span class="badge">8 players</span>
+    <span class="badge" id="battleType">Casual</span>
+    <span class="badge" id="battleRoster">8 players</span>
+    <!-- closed panels re-open from here -->
+    <select id="panelMenu" class="pick" title="re-open a closed panel"><option value="">reopen panel…</option></select>
   </div>
 
   <div class="grid">
@@ -274,6 +394,15 @@
         <h2>Animated Battle Replay</h2>
         <div class="stage">
           <canvas id="replay" width="1180" height="460"></canvas>
+          <!-- the loading veil: covers the stage from the moment a replay
+               switch starts until the new artifact, its map image and its
+               icons are all ready - the old game must never be seen
+               running on the new map's backdrop, and the first visible
+               frame must have its icons (no blank dots) -->
+          <div id="loadVeil" class="load-veil" style="display:none">
+            <div class="load-spin"></div>
+            <div id="loadVeilTxt">Loading…</div>
+          </div>
           <div id="victory" class="victory">
             <div class="big">Team 1 wins</div>
             <div class="sub">allyTeam 0 · 25:16 game time</div>
@@ -287,10 +416,39 @@
                .checked straight from them wherever they live -->
           <!-- battle-stat comparison HUD: side totals vs side totals in
                the map's left whitespace; hidden when the game has no
-               second side (nothing to compare) -->
-          <div id="cmpHud"></div>
+               second side (nothing to compare). Draggable by its body,
+               closable via the X, restorable from the page-head
+               dropdown - width/margins moved to the wrapper -->
+          <div id="cmpWrap" class="cmp-wrap">
+            <div class="cmp-topbar">
+              <span>Battle stats</span>
+              <span style="display:flex;gap:4px">
+                <button id="cmpGear" class="cmp-x" title="choose which stats show">&#9881;&#65038;</button>
+                <button id="cmpX" class="cmp-x" title="hide the stats window">&#10005;</button>
+              </span>
+              <!-- the gear's menu: one checkbox per stat row -->
+              <div id="cmpRowsMenu" class="cmp-rows-menu"></div>
+            </div>
+            <div id="cmpHud"></div>
+          </div>
           <button id="cfgBtn" class="cfg-btn" title="display settings">&#9881;&#65038;</button>
-          <div id="cfgMenu" class="cfg-menu">
+          <!-- player tracker (bottom right): the pipette picks players
+               straight off the map, X clears them; each tracked player
+               renders like an army-tab block, scrollable past a cap -->
+          <div id="ptWrap" class="pt-wrap">
+            <div class="pt-head">
+              <button id="ptPick" class="pt-btn" title="pick players: click, then tap any of their units on the map">&#8982;&#65038; pick player</button>
+              <span style="display:flex;gap:6px">
+                <button id="ptDead" class="pt-btn" title="show this player's dead unit types">dead</button>
+                <button id="ptCompact" class="pt-btn" title="compact: radar icons instead of unit pics">compact</button>
+                <button id="ptClear" class="pt-btn" title="clear tracked players">&#10005;</button>
+              </span>
+            </div>
+            <div class="pt-body" id="ptBody"></div>
+            <!-- the resize grip: bottom-right corner, diagonal hatch -->
+            <i class="pt-grip" id="ptGrip"></i>
+          </div>
+          <div id="cfgMenu" class="cfg-menu open">
             <label class="chip"><input type="checkbox" id="wrecks" checked> wrecks</label>
             <label class="chip"><input type="checkbox" id="wreckZones"> wrk zones</label>
             <label class="chip"><input type="checkbox" id="shields" checked> shields</label>
@@ -298,7 +456,13 @@
             <label class="chip"><input type="checkbox" id="hpv1"> healthv1 (rings)</label>
             <label class="chip"><input type="checkbox" id="hpv2" checked> healthv2 (colour)</label>
             <label class="chip"><input type="checkbox" id="targets" checked> conflict arrows</label>
+            <label class="chip"><input type="checkbox" id="cursors"> player cursors</label>
             <label class="chip cfg-slide"><input type="range" id="iconScale" min="50" max="220" step="10" value="100"> icon size</label>
+            <!-- our invented award categories (handyman / powerhouse /
+                 attrition ace / executioner + the FW-adopted subsidization
+                 / economic powerhouse / missile marauder) on the endgame
+                 awards card; ZK's own official + computed awards always show -->
+            <label class="chip"><input type="checkbox" id="customAwards"> custom awards</label>
           </div>
         </div>
         <div class="controls">
@@ -359,15 +523,17 @@
         <h2>Economy over time</h2>
         <div class="bd eco">
           <div class="eco-head">
-            <span class="eco-pop-wrap">
-              <button class="btn ghost" id="ecoMetricBtn" style="font-size:12px;padding:4px 12px">Metal produced ▾</button>
-              <div id="ecoMetricMenu" class="eco-pop"></div>
-            </span>
             <label class="chip" style="white-space:nowrap"><input type="checkbox" id="ecoMerged"> merged</label>
             <span id="ecoProbe" style="font-size:11.5px;color:#c4ccd1"></span>
           </div>
           <canvas id="eco" width="760" height="56" style="cursor:crosshair"></canvas>
+          <!-- the metric strip belongs to the graph itself: one click, one
+               switch - the old popup needed open + pick -->
+          <div id="ecoTabs" class="eco-tabs"></div>
           <div class="legend" id="ecoLegend"></div>
+          <!-- hover probe: values of the highlighted players at the mouse's
+               time, following the cursor while it stays on the graph -->
+          <div id="ecoTip" class="eco-tip"></div>
         </div>
       </div>
 
@@ -375,6 +541,9 @@
       <div class="panel">
         <h2>Army</h2>
         <div class="bd" style="padding:0;overflow-x:auto">
+          <!-- dead units off by default: all-dead types hide, counts
+               show alive only; on, dead types show greyed with g/r -->
+          <label class="chip" style="display:inline-block;margin:6px 0 0 10px"><input type="checkbox" id="armyDead"> dead units</label>
           <div id="armyRows"></div>
           <!-- the army-tile hover card fills this from JS (wikiTipShow) -->
           <div id="wikiTip"></div>
@@ -465,6 +634,27 @@ var HAZARD_ICONS={builder:1,builderair:1,staticbuilder:1,t3builder:1,t3spiderbui
    value first, combat value last, the growing part at the very end
    (armyBarAt in replay.js) */
 var ARMY_SEG=[["other","#e0c33c"],["econ","#4ecb4e"],["defense","#4d8dff"],["army","#ff5050"],["prod","#8a9096"]];
+/* dead-units toggle (off by default): all-dead types hide and counts
+   read alive-only; on, dead types show greyed with their g/r counts */
+var ARMY_DEAD=false;
+/* the map-stats window's fixed stat rows (updateCmpHud reads this in
+   order); CMP_CLOSED[i]=1 hides a row until re-opened from the
+   page-head dropdown */
+var CMP_STAT_NAMES=["Total value","Army value","Metal income","Energy income","Energy produced","Value killed"];
+var CMP_CLOSED={};
+/* tile display order: commander first, then factories, economy,
+   defense, other statics on the first line; the mobile ARMY starts a
+   new line sorted most-expensive-first */
+function armyTileRank(r){
+  var ic=String(r.icon||"").toLowerCase(),nm=String(r.def||"").toLowerCase();
+  if(ic.indexOf("commander")===0)return 0;
+  var vc=ZkrReplay.armyClassOf(r.def,r.icon);
+  if(vc==="army")return 5;
+  if(ic.indexOf("fac")===0||/factory|gantry|hub/.test(nm))return 1;
+  if(vc==="econ")return 2;
+  if(vc==="defense")return 3;
+  return 4;
+}
 var SILVER_ICONS={radar:1,advradar:1,radarplane:1,sonar:1,kbotjammer:1,staticjammer:1,
   amphtransport:1,gunshiptransport:1,heavygunshiptransport:1,statictransport:1,scoutplane:1};
 /* NO blanket *scout* rule: every scout-icon unit is an armed raider (Dart,
@@ -620,6 +810,10 @@ function antiAllyColor(model,ally,fallbackTeam){
   ps.sort(function(a,b){return (b.elo||0)-(a.elo||0);});
   return teamColorStr(ps.length?ps[0].team:(fallbackTeam!==undefined?fallbackTeam:ally));
 }
+/* the neutral (gaia) side fights on no side (teamMeta.ally -1): it must
+   never land in a battle column, the comparison HUD or the merged eco
+   graph - those are player-side stats only */
+function isGaiaTeam(model,t){var mt=model&&model.teamMeta&&model.teamMeta[t];return !!(mt&&mt.gaia);}
 /* which side a team fights on (teamMeta carries ally per team; teams with
    no meta fall back to their own number) */
 function allyOfTeam(model,t){
@@ -670,7 +864,7 @@ function buildArtifactModel(artifact){
   var blobs=[];for(var i=0;i<14;i++){blobs.push({x:R(),y:R(),r:.06+R()*.09,s:.5+R()})}
   var units=m.units.map(function(u){
     var hpMax=0;for(var i=0;i<u.track.n;i++)if(u.track.hp[i]/255>hpMax)hpMax=u.track.hp[i]/255;
-    return {id:u.id,t:u.team,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,maxHp:u.maxHp,
+    return {id:u.id,t:u.team,teamLog:u.teamLog||null,born:u.born,died:u.died,morph:!!u.morph,metalCost:u.metalCost,maxHp:u.maxHp,
       kind:u.kind,icon:u.icon,hpMax:hpMax>0?hpMax:undefined,
       cls:u.cls||"combat",def:u.def,
       /* the info box reads these straight off the selected view unit */
@@ -818,6 +1012,10 @@ function buildArtifactModel(artifact){
   return {units:units,projectiles:projectiles,feedData:m.feedData,
     ecoPts:m.ecoPts,blobs:blobs,winner:m.winner,winnerLabel:m.winnerLabel,
     teamNames:m.teamNames,teamMeta:m.teamMeta,allyNames:m.allyNames||{},players:m.players||[],startPolys:m.startPolys,teams:teams,
+    /* neutral team + capture timelines + endgame awards (model-level
+       fields the panels below read) */
+    gaiaTeam:m.gaiaTeam!==undefined?m.gaiaTeam:-1,teamLog:m.teamLog,
+    gameOverTm:m.gameOverTm!==undefined?m.gameOverTm:-1,awardsData:m.awards||[],officialAwards:m.officialAwards||[],awardTop:m.awardTop||{},
     chatData:m.chatData||[],
     /* autohost polls (resign/kick/exit) — parsed from relayed chat */
     votes:m.votes||[],
@@ -887,7 +1085,7 @@ function profSeg(n){
   if(PROF.seg!==null){
     var a=PROF.agg[PROF.seg]||(PROF.agg[PROF.seg]={s:0,m:0,n:0});
     var d=t-PROF.t;
-    a.s+=d;
+    a.s+=d;a.n++;
     if(d>a.m)a.m=d;
   }
   PROF.seg=n;PROF.t=t;
@@ -897,11 +1095,11 @@ function profDone(){
   if(PROF.seg!==null){
     var a=PROF.agg[PROF.seg]||(PROF.agg[PROF.seg]={s:0,m:0,n:0});
     var d=t-PROF.t;
-    a.s+=d;if(d>a.m)a.m=d;
+    a.s+=d;a.n++;if(d>a.m)a.m=d;
   }
   var ta=PROF.agg["frame total"]||(PROF.agg["frame total"]={s:0,m:0,n:0});
   var td=t-PROF.t0;
-  ta.s+=td;if(td>ta.m)ta.m=td;
+  ta.s+=td;ta.n++;if(td>ta.m)ta.m=td;
   PROF.seg=null;
 }
 function profUI(){
@@ -959,6 +1157,11 @@ function draw(model,tm){profSeg("backdrop");
   cx.fillStyle="#161b1d";cx.fillRect(0,0,Wc,Hc);
   var fit=ZkrReplay.mapFitRect(model.mapW||0,model.mapH||0,Wc,Hc);
   clampView(fit,Wc,Hc);
+  /* at fit zoom the whole map is visible and there is nothing to pan:
+     hand vertical touches back to the page (pan-y) so phones can scroll
+     past the map; any zoom in reclaims the gesture for canvas panning */
+  var ta=(fit.fw*VIEW.z<=Wc&&fit.fh*VIEW.z<=Hc)?"pan-y":"none";
+  if(cv.style.touchAction!==ta)cv.style.touchAction=ta;
   lastFit=fit;
   cx.save();
   cx.translate(fit.ox+VIEW.px,fit.oy+VIEW.py);
@@ -1048,7 +1251,7 @@ function draw(model,tm){profSeg("backdrop");
         var d2=ex*ex+ey*ey;
         if(d2<best){best=d2;own=c;}
       });
-      var col=own?teamColor(own.t):"#aeb6ba";
+      var col=own?teamColor(ZkrReplay.teamAt(own,tm)):"#aeb6ba";
       cx.globalAlpha=own?0.55:0.35;
       cx.fillStyle=col;
       cx.beginPath();cx.arc(s.x*W,s.y*H,mr,0,7);cx.fill();
@@ -1470,6 +1673,98 @@ function draw(model,tm){profSeg("backdrop");
     cx.lineWidth=1;
   }
 
+  /* player cursors: the demo never records real mouse positions (they
+     never leave the player's client), but every command target IS a
+     meaningful click. Synthesize each team's cursor from the engagement
+     rows (attack clicks land on the victim's position) plus econ build
+     placements; the marker glides from the previous click and fades when
+     the player goes quiet */
+  if(document.getElementById("cursors").checked){
+    window.CURSOR_N=0; /* harness probe: cursors drawn this frame */
+    if(!model._cursorPts){
+      var byTeam={};
+      var addPt=function(team,t,p){if(p&&(byTeam[team]=byTeam[team]||[]).length<4000)byTeam[team].push({t:t,x:p.x,y:p.y});};
+      for(var ceid in model.engagements){
+        var cau=model.unitById[ceid];
+        if(!cau||cau.team===model.gaiaTeam)continue;
+        (model.engagements[ceid]||[]).forEach(function(row){
+          var cvu=model.unitById[row.v];
+          if(!cvu||!cvu.posAt)return;
+          addPt(cau.team,row.t,cvu.posAt(row.t));
+        });
+      }
+      model.units.forEach(function(u){
+        /* build placements: econ structures only - energypylon is an
+           "energy*" def but produces nothing, so it stays excluded */
+        if(u.team===model.gaiaTeam||!/^(staticmex|energy(?!pylon))/.test(u.def||""))return;
+        if(!u.posAt)return;
+        addPt(u.team,u.born!==undefined?u.born:0,u.posAt(u.born!==undefined?u.born:0));
+      });
+      for(var ct in byTeam)byTeam[ct].sort(function(a,b){return a.t-b.t});
+      model._cursorPts=byTeam;
+    }
+    /* smooth motion: each team keeps its last DRAWN position and eases
+       toward the newest click target every frame - rapid clicks chain
+       instead of teleporting back, and seeks (big tm jumps) snap */
+    if(!model._cursorState)model._cursorState={};
+    var CUR_STALE=9, CUR_EASE=5.5;
+    for(var cteam in model._cursorPts){
+      var pts=model._cursorPts[cteam];
+      if(pts.length<2)continue;
+      var lo=0,hi=pts.length;
+      while(lo<hi){var mid=(lo+hi)>>1;if(pts[mid].t<=tm)lo=mid+1;else hi=mid;}
+      var idx=lo-1;
+      if(idx<1)continue;
+      var cur=pts[idx];
+      var age=tm-cur.t;
+      if(age>CUR_STALE)continue;
+      window.CURSOR_N++;
+      var st=model._cursorState[cteam]||(model._cursorState[cteam]={x:cur.x,y:cur.y,t:tm});
+      if(Math.abs(tm-st.t)>1.5){st.x=cur.x;st.y=cur.y;st.t=tm;} /* seek: snap */
+      else{
+        var k=1-Math.exp(-(tm-st.t)*CUR_EASE);
+        st.x+=(cur.x-st.x)*k;st.y+=(cur.y-st.y)*k;st.t=tm;
+      }
+      var alpha=age>CUR_STALE-3?(CUR_STALE-age)/3:1;
+      /* teamColor() returns HEX - composing it into rgba() makes invalid
+         CSS the canvas silently drops (every cursor painted in the last
+         fillStyle: terrain brown). teamColorStr() is the r,g,b triple */
+      var col=teamColorStr(cteam);
+      cx.save();
+      cx.translate(st.x*W,st.y*H);
+      cx.scale(DPR,DPR);
+      /* OS-pointer silhouette */
+      cx.beginPath();
+      cx.moveTo(0,0);cx.lineTo(0,15.5);cx.lineTo(4.2,11.6);
+      cx.lineTo(7.2,17.8);cx.lineTo(9.7,16.6);cx.lineTo(6.8,10.6);
+      cx.lineTo(11.8,10.6);cx.closePath();
+      cx.fillStyle="rgba("+col+","+(.88*alpha)+")";
+      cx.strokeStyle="rgba(10,12,14,"+(.7*alpha)+")";
+      cx.lineWidth=1;
+      cx.fill();cx.stroke();
+      /* the player's nick beneath the pointer */
+      var nick=teamLabelOf(model,cteam);
+      if(nick){
+        cx.font="bold "+(10)+"px system-ui,sans-serif";
+        cx.textAlign="left";
+        cx.textBaseline="top";
+        cx.strokeStyle="rgba(10,12,14,"+(.75*alpha)+")";
+        cx.lineWidth=2.5;
+        cx.strokeText(nick,13,20);
+        cx.fillStyle="rgba("+col+","+(.95*alpha)+")";
+        cx.fillText(nick,13,20);
+        cx.textBaseline="middle";
+      }
+      /* the click itself: a short ring at the exact target */
+      if(age<0.7){
+        cx.beginPath();cx.arc((cur.x-st.x)*W/DPR,(cur.y-st.y)*H/DPR,3.5,0,7);
+        cx.strokeStyle="rgba("+col+","+(.5*(1-age/0.7))+")";
+        cx.stroke();
+      }
+      cx.restore();
+    }
+  }
+
   profSeg("units");
   model.units.forEach(function(u){
     var r=u.kind=="str"?5:u.kind=="sup"?4:u.kind=="base"?3:
@@ -1535,7 +1830,10 @@ function draw(model,tm){profSeg("backdrop");
        (full hp = exact colour, nearly dead = 50% of each channel);
        building units stay at full colour — their progress reads from the
        yellow build bar below, not from their (growing) hp */
-    var col=teamColor(u.t);
+    /* captured units take their CURRENT owner's colour: the team timeline
+       resolves the unit's team at the drawn instant (no log = spawn team,
+       the cheap path) */
+    var col=teamColor(ZkrReplay.teamAt(u,tm));
     if(hpv2On&&pos.hp!==undefined&&!(pos.bd!==undefined&&pos.bd<1)){
       col=ZkrReplay.damageShade(col,pos.hp);
     }
@@ -1779,6 +2077,24 @@ function draw(model,tm){profSeg("backdrop");
     if(ap){
       var sx=lastFit.ox+VIEW.px+ap.x*lastFit.fw*VIEW.z;
       var sy=lastFit.oy+VIEW.py+ap.y*lastFit.fh*VIEW.z;
+      /* ---- selection highlight on the map: a solid white ring hugging
+         the icon (scaled by the game's own icon size, the comm-level
+         growth and the icon-size slider), with a dashed ring in the
+         OWNER's colour outside it - readable over any terrain, screen-
+         space sized like the game's own selection circle ---- */
+      var icMult=(ZkrReplay.iconSize(SEL.icon)||2)/2;
+      var lvSel=SEL.commLevel?Math.min(2,1+0.2*SEL.commLevel):1;
+      var hr=Math.max(13,icMult*lvSel*11)*DPR*ICON_SCALE;
+      cx.lineWidth=1.5*DPR;
+      cx.strokeStyle="rgba(255,255,255,.9)";
+      cx.beginPath();cx.arc(sx,sy,hr,0,7);cx.stroke();
+      var tcSel=teamColorStr(ZkrReplay.teamAt(SEL,tm));
+      if(tcSel){
+        cx.setLineDash([3*DPR,3*DPR]);
+        cx.strokeStyle="rgba("+tcSel+",.85)";
+        cx.beginPath();cx.arc(sx,sy,hr+4.5*DPR,0,7);cx.stroke();
+        cx.setLineDash([]);
+      }
       var bw=210*DPR,bh=88*DPR;
       var bx=Math.min(sx+14,Wc-bw-8),by=Math.max(8,Math.min(sy-bh/2,Hc-bh-8));
       cx.fillStyle="rgba(0,0,0,.65)";
@@ -1825,11 +2141,13 @@ function draw(model,tm){profSeg("backdrop");
         cx.fillStyle="#ffd21f";
         cx.fillText("Veteran",bx+46*DPR+cx.measureText(killTxt).width+12*DPR,by+44*DPR);
       }
-      /* owner: the player's nick in their team colour, like the feed */
-      var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===SEL.team;})
+      /* owner: the player's nick in their team colour, like the feed;
+         a CAPTURED unit shows its current owner (team timeline) */
+      var selTeam=ZkrReplay.teamAt(SEL,tm);
+      var owner=(MODEL&&MODEL.players||[]).filter(function(p){return p.team===selTeam;})
         .map(function(p){return p.name;}).join(" / ");
       if(owner){
-        cx.fillStyle="rgb("+teamColorStr(SEL.team)+")";
+        cx.fillStyle="rgb("+teamColorStr(selTeam)+")";
         cx.fillText("owner: "+owner,bx+46*DPR,by+62*DPR);
       }
       /* selected unit healthbar: the box's bottom edge, the same
@@ -1866,7 +2184,7 @@ function draw(model,tm){profSeg("backdrop");
     }
   }
   profSeg("dom-stats");
-  renderUnitStats(model,liveStats,tm);
+  if(panelVisible("unitCounts"))renderUnitStats(model,liveStats,tm);
   document.getElementById("frameInfo").textContent="frame "+Math.round(tm*30);
   document.getElementById("clock").textContent=fmt(tm)+" / "+fmt(model.END);
   document.getElementById("timeline").value=Math.min(tm,model.END);
@@ -1874,6 +2192,9 @@ function draw(model,tm){profSeg("backdrop");
      stays discoverable only by watching (or the Teams table spoiler
      columns, which the user already has) */
   document.getElementById("victory").classList.remove("show");
+  /* awards card: drawn ON the map canvas, screen space, past game over only */
+  profSeg("awards");
+  drawAwardsOverlay(model,tm);
 }
 
 /* how many rows of an ascending-sorted-by-tm list are in play at tm */
@@ -2000,6 +2321,20 @@ var ECO_METRIC = "metalProduced"; /* the popup list sets this directly */
 var ECO_SEL = {}; /* MULTI-selected players (empty = all lines at full strength):
    a legend-nick click isolates, clicking again (or a fresh model) resets */
 function ecoMetricName(){return ECO_METRIC||"metalProduced";}
+function ecoMetricLabel(){
+  var fld=ecoMetricName();
+  for(var i=0;i<ECO_METRICS.length;i++)if(ECO_METRICS[i][0]===fld)return ECO_METRICS[i][1];
+  return fld;
+}
+/* the tab strip's active chip follows ECO_METRIC (also after a model
+   switch re-runs initEcoControls) */
+function syncEcoTabs(){
+  var mTabs=document.getElementById("ecoTabs");if(!mTabs)return;
+  var fld=ecoMetricName();
+  mTabs.querySelectorAll(".eco-tab").forEach(function(it){
+    it.classList.toggle("on",it.getAttribute("data-m")===fld);
+  });
+}
 /* selection helpers: empty set = everything highlighted */
 function ecoSelAny(){return Object.keys(ECO_SEL).length>0;}
 function ecoSelOn(team){return team!==undefined&&ECO_SEL[team]===1;}
@@ -2038,6 +2373,7 @@ function drawEco(model,tm){
          player-isolation highlight does not apply */
       var byAlly={};
       eco.forEach(function(t){
+        if(isGaiaTeam(model,t.team))return;
         var a=allyOfTeam(model,t.team);(byAlly[a]=byAlly[a]||[]).push(t);
       });
       Object.keys(byAlly).map(Number).sort(function(a,b){return a-b;}).forEach(function(a){
@@ -2110,6 +2446,32 @@ function drawEco(model,tm){
     ex.beginPath();ex.arc(probeX,Math.max(3,Math.min(ec.height-3,py)),hl?3.5:2.5,0,7);ex.fill();
     ex.globalAlpha=1;
   });
+  /* tip-of-track readout: each line's CURRENT value printed right of its
+     probe dot, so the numbers at the replay's playhead are always on
+     screen to contrast against the hover probe. Highlighted lines first,
+     collision-skipped (12 px) so a crowded field stays legible */
+  if(probeX<ec.width-64){
+    var labs=[];
+    series.forEach(function(s){
+      if(!s.pts.length)return;
+      var hl=!ecoSelAny()||s.team===undefined||ecoSelOn(s.team);
+      var v=ZkrReplay.ecoAt({series:(function(){var o={};o[fld]=s.pts;return o})()},fld,tm);
+      if(!(v>0))return;
+      var py=Math.max(6,Math.min(ec.height-6,ec.height-4-(ec.height-10)*(v/mx)));
+      labs.push({py:py,v:v,col:s.col,hl:hl});
+    });
+    labs.sort(function(a,b){return (b.hl?1:0)-(a.hl?1:0)||b.v-a.v;});
+    ex.font="10.5px system-ui,sans-serif";ex.textAlign="left";ex.textBaseline="middle";
+    var lastY=-1e9;
+    labs.forEach(function(L){
+      if(Math.abs(L.py-lastY)<12)return;
+      lastY=L.py;
+      ex.globalAlpha=L.hl?1:.35;
+      ex.fillStyle=L.col;
+      ex.fillText(fmtStat(L.v),probeX+6,L.py);
+      ex.globalAlpha=1;
+    });
+  }
   renderEcoReadout(model,tm,fld);
 }
 function renderEcoReadout(model,tm,fld){
@@ -2132,35 +2494,81 @@ function renderEcoReadout(model,tm,fld){
    a click near a line selects that team for the readout + army table */
 (function(){
   var seeking=false;
+  function hideTip(){var tip=document.getElementById("ecoTip");if(tip)tip.style.display="none";}
   function seekAt(e){
     if(!MODEL)return;
     var rect=ec.getBoundingClientRect();
     var fx=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
     t=fx*MODEL.END;
     document.getElementById("timeline").value=Math.min(t,MODEL.END);
-    /* clicking NEAR a line reselects that team — global y-max, same as
-       the draw, so the 12 px tolerance lands where the lines really are */
-    var fld=ecoMetricName();
-    var gmax=1e-9;
-    (MODEL.ecoAll||[]).forEach(function(ts){
-      (ts.series[fld]||[]).forEach(function(p){if(p[1]>gmax)gmax=p[1]});
-    });
-    if(gmax>1e-9){
-      var best=null,bd=12;
-      (MODEL.ecoAll||[]).forEach(function(ts){
-        var v=ZkrReplay.ecoAt(ts,fld,t);
-        var py=ec.height-4-(ec.height-10)*(v/gmax);
-        var dy=Math.abs((e.clientY-rect.top)*(ec.height/rect.height)-py);
-        if(dy<bd){bd=dy;best=ts.team;}
-      });
-      if(best!==null){if(ECO_SEL[best])delete ECO_SEL[best];else ECO_SEL[best]=1;renderEcoLegend(MODEL);}
-    }
     drawFrame();
   }
-  ec.addEventListener("pointerdown",function(e){seeking=true;seekAt(e);});
-  ec.addEventListener("pointermove",function(e){if(seeking)seekAt(e);});
+  /* hover probe: the highlighted players' values at the time under the
+     cursor (top values when nobody is isolated). Pure overlay - the graph
+     is click-safe, seeking never toggles a player; toggling lives on the
+     legend chips only */
+  function hoverAt(e){
+    var tip=document.getElementById("ecoTip");
+    if(!tip||!MODEL||!modelHasEco(MODEL)){if(tip)tip.style.display="none";return;}
+    var rect=ec.getBoundingClientRect();
+    var fx=(e.clientX-rect.left)/rect.width;
+    if(fx<0||fx>1){tip.style.display="none";return;}
+    var th=Math.min(MODEL.END,Math.max(0,fx*MODEL.END));
+    var rows=ecoHoverRows(MODEL,ecoMetricName(),th);
+    if(!rows.length){tip.style.display="none";return;}
+    var html='<div style="color:#98a2a9;margin-bottom:2px">'+fmt(th)+' · '+esc(ecoMetricLabel())+'</div>';
+    rows.forEach(function(r){
+      html+='<div><span style="color:'+r.col+'">●</span> '+esc(r.name)+': <b>'+fmtStat(r.v)+'</b></div>';
+    });
+    tip.innerHTML=html;
+    tip.style.display="block";
+    var box=tip.parentElement.getBoundingClientRect();
+    var lx=e.clientX-box.left+14,ly=e.clientY-box.top+12;
+    tip.style.left=Math.max(4,Math.min(lx,box.width-tip.offsetWidth-6))+"px";
+    tip.style.top=Math.max(4,Math.min(ly,box.height-tip.offsetHeight-6))+"px";
+  }
+  ec.addEventListener("pointerdown",function(e){seeking=true;hideTip();seekAt(e);});
+  ec.addEventListener("pointermove",function(e){if(seeking)seekAt(e);else hoverAt(e);});
+  ec.addEventListener("pointerleave",hideTip);
   window.addEventListener("pointerup",function(){seeking=false;});
 })();
+function modelHasEco(model){return !!(model.ecoAll&&model.ecoAll.length)||((model.ecoPts||[]).length>0);}
+/* rows for the hover probe: the isolated players when any are selected,
+   else the biggest values at the hovered time (capped at 6); merged mode
+   aggregates per ALLYTEAM exactly like the drawn lines */
+function ecoHoverRows(model,fld,th){
+  var rows=[];
+  if(model.ecoAll&&model.ecoAll.length){
+    var live={};(model.teams||[]).forEach(function(x){live[x]=1;});
+    var eco=model.ecoAll.filter(function(x){return live[x.team]===1&&!isGaiaTeam(model,x.team);});
+    if(ECO_MERGED){
+      var byAlly={};
+      eco.forEach(function(x){var a=allyOfTeam(model,x.team);(byAlly[a]=byAlly[a]||[]).push(x);});
+      Object.keys(byAlly).map(Number).sort(function(a,b){return a-b;}).forEach(function(a){
+        var v=0;
+        byAlly[a].forEach(function(x){v+=Math.max(0,ZkrReplay.ecoAt(x,fld,th));});
+        rows.push({name:(model.allyNames&&model.allyNames[a])||("Team "+(a+1)),col:allyColor(a),v:v});
+      });
+    }else{
+      eco.forEach(function(x){
+        rows.push({name:teamLabelOf(model,x.team),col:teamColor(x.team),
+          v:Math.max(0,ZkrReplay.ecoAt(x,fld,th)),sel:ECO_SEL[x.team]===1});
+      });
+    }
+  }else if((model.ecoPts||[]).length){
+    var flat=model.ecoPts;
+    [[0,T_COLORS[0]],[1,T_COLORS[1]]].forEach(function(p){
+      var best=0,bv=-1;
+      flat.forEach(function(pt){if(pt[0]<=th&&pt[0]>bv){bv=pt[0];best=pt[p[0]+1];}});
+      rows.push({name:"Team "+(p[0]+1),col:p[1],v:best});
+    });
+  }
+  /* isolated players always lead; then the biggest values first */
+  var sel=rows.filter(function(r){return r.sel;});
+  if(sel.length)rows=sel;
+  rows.sort(function(a,b){return (b.sel?1:0)-(a.sel?1:0)||b.v-a.v;});
+  return rows.slice(0,6);
+}
 function renderArmy(model,tm){
   var el=document.getElementById("armyRows");if(!el)return;
   /* same 0.5 s throttle as the stats grid: O(teams x units) per rebuild;
@@ -2172,7 +2580,7 @@ function renderArmy(model,tm){
      allyteam: allyteam 0 (green) fills the LEFT column, allyteam 1 (red)
      the RIGHT - the section sits under the wide map, so both halves have
      room; further allyteams (FFA) keep alternating sides */
-  var teams=(model.teams||[]).slice().sort(function(a,b){return a-b;});
+  var teams=(model.teams||[]).filter(function(t){return !isGaiaTeam(model,t);}).sort(function(a,b){return a-b;});
   var cols=[[],[]];
   teams.forEach(function(t){cols[allyOfTeam(model,t)%2].push(t);});
   /* row-aligned sides: player i of team 1 sits in the SAME grid row as
@@ -2209,13 +2617,22 @@ function renderArmy(model,tm){
     el.addEventListener("mouseleave",function(){
       el.querySelectorAll(".uarm").forEach(function(t){t.classList.remove("uarm-dim");});
     });
+    /* the wiki tip is DELEGATED: one listener pair on the panel, not three
+       listeners re-attached to every tile on every rebuild (hundreds of
+       addEventListener calls per refresh on a 30-player replay) */
+    el.addEventListener("mouseover",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&tile!==el._wt){el._wt=tile;wikiTipShow(tile,e);}
+      else if(!tile&&el._wt){el._wt=null;wikiTipHide();}
+    });
+    el.addEventListener("mousemove",function(e){if(el._wt)wikiTipMove(e);});
+    el.addEventListener("mouseout",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget))){el._wt=null;wikiTipHide();}
+    });
+    el.addEventListener("mouseleave",function(){el._wt=null;wikiTipHide();});
   }
   wikiTipHide();
-  el.querySelectorAll(".uarm").forEach(function(node){
-    node.addEventListener("mouseenter",function(ev){wikiTipShow(node,ev);});
-    node.addEventListener("mousemove",wikiTipMove);
-    node.addEventListener("mouseleave",wikiTipHide);
-  });
 }
 /* battle-stat comparison HUD (map's left whitespace): per-stat side
    totals - sides split by allyteam parity exactly like the Army section,
@@ -2229,7 +2646,7 @@ function updateCmpHud(model,tm){
   var sig=Math.floor(tm*2)+":"+model.units.length;
   if(el._sig===sig)return;el._sig=sig;
   var sides=[[],[]];
-  (model.teams||[]).forEach(function(t){sides[allyOfTeam(model,t)%2].push(t);});
+  (model.teams||[]).forEach(function(t){if(isGaiaTeam(model,t))return;sides[allyOfTeam(model,t)%2].push(t);});
   if(!sides[0].length||!sides[1].length){el.innerHTML="";return;}
   var ecoByTeam={};
   (model.ecoAll||[]).forEach(function(x){ecoByTeam[x.team]=x.series||{};});
@@ -2239,22 +2656,52 @@ function updateCmpHud(model,tm){
     var then=ZkrReplay.ecoAt({series:s},field,Math.max(0,tm-15));
     return Math.max(0,(now-then)/15);
   }
+  /* cumulative total of a produced series (the graph's own metric):
+     TOTAL energy the team has made so far, next to the rate rows */
+  function totalOf(t,field){
+    var s=ecoByTeam[t];
+    return s?Math.max(0,ZkrReplay.ecoAt({series:s},field,tm)):0;
+  }
   var COL0=ZkrReplay.TEAL16[0],COL1=ZkrReplay.WARM16[0];
+  /* each team's bar is computed ONCE and shared by every stat row (the
+     Total-value and Army-value rows used to re-scan the roster each) */
+  var bars={};
+  sides[0].concat(sides[1]).forEach(function(t){bars[t]=ZkrReplay.armyBarAt(model,t,tm);});
   var stats=[
-    ["Total value",function(t){var b=ZkrReplay.armyBarAt(model,t,tm);return b.army+b.econ+b.defense+b.other+b.prod;}],
-    ["Army value",function(t){return ZkrReplay.armyBarAt(model,t,tm).army;}],
-    ["Metal income",function(t){return rate(t,"metalProduced");}],
-    ["Energy income",function(t){return rate(t,"energyProduced");}],
-    ["Value killed",function(t){return killStatsAt(model,t,tm).v;}]
+    [CMP_STAT_NAMES[0],function(t){var b=bars[t];return b.army+b.econ+b.defense+b.other+b.prod;}],
+    [CMP_STAT_NAMES[1],function(t){return bars[t].army;}],
+    [CMP_STAT_NAMES[2],function(t){return rate(t,"metalProduced");}],
+    [CMP_STAT_NAMES[3],function(t){return rate(t,"energyProduced");}],
+    [CMP_STAT_NAMES[4],function(t){return totalOf(t,"energyProduced");}],
+    [CMP_STAT_NAMES[5],function(t){return killStatsAt(model,t,tm).v;}]
   ];
   var html="";
-  stats.forEach(function(st){
+  stats.forEach(function(st,si){
+    /* rows close via their own X (delegated on the window); a closed
+       row leaves the window until restored from the dropdown */
+    if(CMP_CLOSED[si])return;
     var v0=0,v1=0;
     sides[0].forEach(function(t){v0+=st[1](t);});
     sides[1].forEach(function(t){v1+=st[1](t);});
+    /* before a row's first real datum the split is meaningless (a 0/0
+       total painted the enemy side's colour across the whole bar) -
+       keep those bars blank until the stat updates for the first time;
+       once seen, a stat never blanks again (endgame 0/0 stays honest) */
+    var seen=(el._statSeen&&el._statSeen[si])===1;
+    if(v0+v1>0)seen=(el._statSeen=el._statSeen||[])[si]=1;
+    if(!seen){
+      html+='<div class="cmp-row">'+
+        '<button class="cmp-row-x" data-si="'+si+'" title="hide this stat">&#10005;</button>'+
+        '<div class="cmp-top"><span>'+st[0]+'</span><span><span class="cmp-tot">–</span></span></div>'+
+        '<div class="cmp-line"><span class="cmp-pct">–</span>'+
+        '<div class="cmp-bar"><div style="flex:1;background:#22282c"></div></div>'+
+        '<span class="cmp-pct">–</span></div></div>';
+      return;
+    }
     var tot=v0+v1;
     var p0=tot>0?Math.round(v0/tot*100):0;
     html+='<div class="cmp-row">'+
+      '<button class="cmp-row-x" data-si="'+si+'" title="hide this stat">&#10005;</button>'+
       '<div class="cmp-top"><span>'+st[0]+'</span><span>'+
         '<span class="cmp-tot">'+fmtK(tot)+'</span>'+
         '<span class="cmp-side" style="color:'+COL0+'">'+fmtK(v0)+'</span>'+
@@ -2286,17 +2733,36 @@ function armyHeadHtml(model,teams){
 }
 /* ONE player's block (bar + tiles); renderArmy pairs the sides'
     i-th players into the same grid row */
-function armyBlkHtml(model,team,tm){
+function armyBlkHtml(model,team,tm,compact,showDead,removable){
+  /* the tracker passes its own dead-units flag; the army tab falls back
+     to its checkbox; removable adds the per-player X (tracker only) */
+  var showD=showDead===undefined?ARMY_DEAD:showDead;
   var html="";
   {
     var rows=ZkrReplay.armyAt(model,team,tm);
     if(!rows.length)return;
-    /* tiles grouped in the BAR's segment order: other, econ, defense,
-       army - the bar reads top-down onto the tiles below it */
-    var VC_ORDER={other:0,econ:1,defense:2,army:3};
+    /* the def cost/hp cache must exist before the sort (the army line
+       orders by metal cost) - it used to build lazily inside the tile
+       loop, after the ordering had already happened */
+    if(!model._defCH){model._defCH={};
+      model.units.forEach(function(vu){
+        if(vu.def&&model._defCH[vu.def]===undefined)
+          model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.maxHp?Math.round(vu.maxHp):0};
+      });}
+    /* dead-units toggle off: a type that exists only as losses hides
+       entirely; on, it shows with a greyed pic and its g/r counts */
+    if(!showD)rows=rows.filter(function(r){return r.built>0||r.nb>0;});
+    /* tiles grouped: commander, factories, econ, defense, other
+       statics, then the mobile army on its own line, most expensive
+       first */
     rows.sort(function(a,b){
-      return (VC_ORDER[ZkrReplay.armyClassOf(a.def,a.icon)]-VC_ORDER[ZkrReplay.armyClassOf(b.def,b.icon)])||
-        b.built-a.built||b.lost-a.lost;
+      var ra=armyTileRank(a),rb=armyTileRank(b);
+      if(ra!==rb)return ra-rb;
+      if(ra===5){
+        var ca=(model._defCH[a.def]||{}).c||0,cb=(model._defCH[b.def]||{}).c||0;
+        if(cb!==ca)return cb-ca;
+      }
+      return b.built-a.built||b.lost-a.lost;
     });
     /* the value bar: that player's CURRENT army value, segments in
        display order (other, econ, defense, army, in-construction) with
@@ -2310,8 +2776,9 @@ function armyBlkHtml(model,team,tm){
       var segs="",lbls="",cum=0;
       ARMY_SEG.forEach(function(p){
         var v=bar[p[0]];if(v<=0)return;
-        segs+='<div class="army-seg" data-vc="'+p[0]+'" style="flex-grow:'+v+
-          ';background:'+p[1]+';color:'+p[1]+'">'+
+        var isProd=p[0]==="prod";
+        segs+='<div class="army-seg'+(isProd?" army-seg-prod":"")+'" data-vc="'+p[0]+'" style="flex-grow:'+v+
+          (isProd?"":';background:'+p[1])+';color:'+p[1]+'">'+
           '<span class="army-seg-val">'+(v>=1000?(Math.round(v/100)/10)+"k":Math.round(v))+'</span>'+
           '<i class="army-seg-cap"></i></div>';
         cum+=v;
@@ -2320,16 +2787,32 @@ function armyBlkHtml(model,team,tm){
       });
       if(segs)barHtml='<div class="army-bar-wrap"><div class="army-bar">'+segs+
         '</div><span class="army-lbls">'+lbls+'</span></div>';
+    }else{
+      /* zero current value = every unit gone: keep the block in place
+         with a blacked-out bar (and the dead-row separator) instead of
+         collapsing the column as players die */
+      barHtml='<div class="army-bar-wrap"><div class="army-bar army-bar-dead"></div></div>';
     }
-    html+='<div class="army-blk">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
-      teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
+    html+='<div class="army-blk'+(bt<=0?" dead":"")+'">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
+      teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span>'+
+      (removable?'<button class="p-x" data-team="'+team+'" title="stop tracking this player">&#10005;</button>':"")+
+      '<span class="p-icons">';
+    /* the break before the mobile army is ONE per block: the flag must
+       live on the loop, not on the row (every fresh row read as
+       "first" and each combat tile opened its own line) */
+    var armyLineDone=false;
     rows.forEach(function(r){
-      var pic=ZkrReplay.unitPicFor(r.def);
+      if(!armyLineDone&&armyTileRank(r)===5){armyLineDone=true;html+='<span class="p-brk"></span>';}
+      var pic=compact?null:ZkrReplay.unitPicFor(r.def);
       var psrc=pic&&pic.src?pic.src:"";
       var fsrc="";
       if(r.icon){var im=ZkrReplay.iconFor(r.icon);if(im&&im.src)fsrc=im.src;}
       var inner;
-      if(psrc&&psrc!==fsrc){
+      if(compact){
+        /* compact mode: the radar icon IS the tile - denser rows for
+           tracking many players at once */
+        inner=fsrc?'<img src="'+fsrc+'" alt="">':'<span class="uarm-n">'+esc(r.name)+'</span>';
+      }else if(psrc&&psrc!==fsrc){
         inner='<img src="'+psrc+'" alt="" data-fb="'+fsrc+'"'+
           ' onerror="var f=this.getAttribute(\'data-fb\');if(f){this.removeAttribute(\'data-fb\');this.src=f;}">';
       }else if(psrc){
@@ -2341,11 +2824,6 @@ function armyBlkHtml(model,team,tm){
       }
       var rcls=HAZARD_ICONS[r.icon]?"hz":(isSilverIcon(r.icon)?"sv":
         (ZkrReplay.unitValueClass(r.def,r.icon)==="combat"?"cb":""));
-      if(!model._defCH){model._defCH={};
-        model.units.forEach(function(vu){
-          if(vu.def&&model._defCH[vu.def]===undefined)
-            model._defCH[vu.def]={c:vu.metalCost>0?Math.round(vu.metalCost):0,h:vu.maxHp?Math.round(vu.maxHp):0};
-        });}
       var ch=model._defCH[r.def];
       var clab=rcls==="hz"?"Constructor":rcls==="sv"?"Utility":rcls==="cb"?"Combat":"Other";
       var vc=ZkrReplay.armyClassOf(r.def,r.icon);
@@ -2360,11 +2838,14 @@ function armyBlkHtml(model,team,tm){
         if(r.built>0)smallBc='<i class="bc-pie" title="'+r.nb+' building" style="background:conic-gradient(rgba(255,255,255,.75) '+deg+'deg,rgba(38,48,58,.45) 0deg)"></i>';
         else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(rgba(255,255,255,.55) '+deg+'deg,rgba(38,48,58,.18) 0deg)"></i>';
       }
-      html+='<div class="uarm" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
+      /* dead-only type (visible with the toggle on): greyed pic */
+      var deadCls=(r.built===0&&r.nb===0?" uarm-dead":"")+(compact?" cmp":"");
+      html+='<div class="uarm'+deadCls+'" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
         '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+bigBc+'</span>'+
-        '<span class="cnt"><span class="g">'+r.built+'</span><span class="sl">/</span><span class="r">'+r.lost+'</span>'+smallBc+'</span></div>';
+        '<span class="cnt"><span class="g">'+r.built+'</span>'+
+        (showD?'<span class="sl">/</span><span class="r">'+r.lost+'</span>':'')+smallBc+'</span></div>';
     });
     html+="</span></div></div>";
   }
@@ -2406,8 +2887,12 @@ function wikiTipHide(){var t=wikiTipEl||(wikiTipEl=document.getElementById("wiki
 function wikiTipShow(node,ev){
   var t=wikiTipEl||(wikiTipEl=document.getElementById("wikiTip"));
   if(!t)return;
-  var im=node.querySelector("img");
-  var pic=im?im.getAttribute("src"):"";
+  /* the card always shows the unit PIC even when the tile itself renders
+     its radar icon (the tracker's compact mode); the pic resolves from
+     the def, falling back to whatever the tile carries */
+  var up=ZkrReplay.unitPicFor(node.getAttribute("data-def")||"");
+  var pic=(up&&up.src)?up.src:"";
+  if(!pic){var im=node.querySelector("img");pic=im?im.getAttribute("src"):"";}
   var nm=node.getAttribute("data-nm")||node.getAttribute("data-def")||"unit";
   var def=node.getAttribute("data-def")||"";
   var cs=node.getAttribute("data-cs"),hp=node.getAttribute("data-hp");
@@ -2436,27 +2921,25 @@ function initEcoControls(model){
   ECO_SEL={}; /* a replay switch clears every selection */
   var mg=document.getElementById("ecoMerged");
   if(mg&&!mg._bound){mg._bound=true;mg.onchange=function(){ECO_MERGED=mg.checked;ex._ecoBucket=-1;renderEcoLegend(MODEL);drawFrame();};}
-  /* the metric PICKER is a popup list (settings-menu style): one click
-     switches the category - the old <select> needed open + pick; the
-     button carries the current metric's name */
-  var mBtn=document.getElementById("ecoMetricBtn"),mMenu=document.getElementById("ecoMetricMenu");
-  if(mBtn&&mMenu&&!mMenu._built){
-    mMenu._built=true;
-    mMenu.innerHTML=ECO_METRICS.map(function(m){
-      return '<span class="eco-item" data-m="'+m[0]+'">'+m[1]+'</span>';
-    }).join("");
-    mMenu.querySelectorAll(".eco-item").forEach(function(it){
-      it.onclick=function(e){
-        ECO_METRIC=it.getAttribute("data-m");
-        mBtn.textContent=it.textContent+" ▾";
-        mMenu.classList.remove("open");
-        ex._ecoBucket=-1;drawFrame();e.stopPropagation();
-      };
-    });
-    mBtn.onclick=function(e){mMenu.classList.toggle("open");e.stopPropagation();};
-    document.addEventListener("click",function(e){
-      if(mMenu.classList.contains("open")&&!mMenu.contains(e.target))mMenu.classList.remove("open");
-    });
+  /* the metric PICKER is a chip strip INSIDE the graph panel: one click =
+     one switch (the old popup needed open + pick); the chips rebuild once,
+     the .on class follows ECO_METRIC on every switch */
+  var mTabs=document.getElementById("ecoTabs");
+  if(mTabs){
+    if(!mTabs._built){
+      mTabs._built=true;
+      mTabs.innerHTML=ECO_METRICS.map(function(m){
+        return '<span class="eco-tab" data-m="'+m[0]+'">'+m[1]+'</span>';
+      }).join("");
+      mTabs.querySelectorAll(".eco-tab").forEach(function(it){
+        it.onclick=function(){
+          ECO_METRIC=it.getAttribute("data-m");
+          syncEcoTabs();
+          ex._ecoBucket=-1;drawFrame();
+        };
+      });
+    }
+    syncEcoTabs();
   }
   /* the player legend replaces the old team dropdown: clicking a nick
      ISOLATES that player's line (click again to un-isolate) */
@@ -2469,7 +2952,7 @@ function renderEcoLegend(model){
   if(ECO_MERGED){
     /* merged mode: one chip per ALLYTEAM, side colours, no isolation */
     var allies=[];
-    (model.teams||[]).forEach(function(t){var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
+    (model.teams||[]).forEach(function(t){if(isGaiaTeam(model,t))return;var a=allyOfTeam(model,t);if(allies.indexOf(a)<0)allies.push(a);});
     allies.sort(function(a,b){return a-b;});
     lg.innerHTML=allies.map(function(a){
       return '<span class="lg-chip"><i style="background:'+allyColor(a)+'"></i>'+
@@ -2506,7 +2989,174 @@ document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFr
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);profSeg("feed");renderFeed(MODEL,t);profSeg("chat");renderChat(MODEL,t);profSeg("eco");drawEco(MODEL,t);renderArmy(MODEL,t);updateCmpHud(MODEL,t);profDone();profUI();}
+/* ---- offscreen panels: skipped until visible --------------------------------
+   the DOM panels (feed/chat/eco/army/stats/comparison) cost ~a third of
+   every frame on a big game, all to update elements the user cannot
+   see. An IntersectionObserver tracks each panel's viewport overlap
+   (with slack) and drawFrame skips the offscreen ones; anything unknown
+   (no observer, or a panel never measured) renders as before. The map
+   canvas itself is the biggest single cost and can't be skipped while
+   on screen; a hidden browser tab already stops rAF entirely */
+var VIS={};
+(function(){
+  if(typeof IntersectionObserver==="undefined")return;
+  var io=new IntersectionObserver(function(entries){
+    entries.forEach(function(en){VIS[en.target.id]=en.isIntersecting;});
+  },{rootMargin:"160px 0px"});
+  ["feed","chat","eco","armyRows","unitCounts","cmpHud"].forEach(function(id){
+    var el=document.getElementById(id);if(el)io.observe(el);
+  });
+})();
+function panelVisible(id){return VIS[id]!==false;}
+function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);
+  profSeg("feed");if(panelVisible("feed"))renderFeed(MODEL,t);
+  profSeg("chat");if(panelVisible("chat"))renderChat(MODEL,t);
+  profSeg("eco-graph");if(panelVisible("eco"))drawEco(MODEL,t);
+  profSeg("army");if(panelVisible("armyRows"))renderArmy(MODEL,t);
+  profSeg("ptrack");renderPTrack(MODEL,t);
+  profSeg("cmp-hud");if(panelVisible("cmpHud"))updateCmpHud(MODEL,t);
+  profDone();profUI();}
+
+/* end-of-game awards: ZK's own categories plus the customs (handyman,
+   powerhouse, attrition ace, executioner, and the FW-adopted assistant /
+   economist / missile), computed at model build (replay.js) and
+   revealed ONLY once playback passes the game-over moment - seeking
+   back hides it again, the winner stays a secret until the end */
+/* award chip icon: the game ships a trophy per category (ZK's own
+   LuaRules/Images/awards); our four customs borrow the generic trophies */
+var AWARD_ICON_CACHE={};
+function awardIconImg(type){
+  var ICON={handyman:"trophy_repair",powerhouse:"trophy_economist",
+    attritionAce:"trophy_attrition",executioner:"trophy_executioner",
+    /* Future Wars sprites (dev permission granted) */
+    assistant:"trophy_assistant",economist:"trophy_economist",missile:"trophy_missile"};
+  var im=AWARD_ICON_CACHE[type];
+  if(!im){
+    im=new Image();
+    im.src="icons/awards/"+(ICON[type]||("trophy_"+type))+".png";
+    AWARD_ICON_CACHE[type]=im;
+  }
+  return im;
+}
+/* the end-of-game award rows: the autohost's official list (the exact
+   zero-k.info winners) first, then our customs; each carries the tap's
+   per-category top-3 (awardTop) as runner-ups when the game ran with the
+   award tap in its chain */
+function awardRowsFor(model){
+  var official=model.officialAwards||[];
+  var list=model.awardsData||[];
+  var top=model.awardTop||{};
+  /* our invented categories (the four originals plus the FW-adopted
+     assistant / economist / missile) ride on the customAwards toggle
+     (off by default) - ZK's own awards always show */
+  var CUSTOM={handyman:1,powerhouse:1,attritionAce:1,executioner:1,
+    assistant:1,economist:1,missile:1};
+  var showCustom=!!document.getElementById("customAwards").checked;
+  var rows=[];
+  var mk=function(r){return {type:r.type||r.key,name:r.name,msg:r.message||"",team:r.team,who:r.player||null,top:r.top||top[r.type||r.key]||[]};};
+  /* official winners by category - computed ZK categories already in the
+     official list must not double-render */
+  var seenOfficial={};
+  official.forEach(function(a){rows.push(mk(a));seenOfficial[a.type||a.key]=1;});
+  /* computed awards ALWAYS contribute: ZK's own categories (except the
+     ones the autohost already announced), and our customs behind their
+     toggle - an artifact with official rows must not hide a computed
+     category the autohost never awarded (e.g. battle7's head) */
+  list.forEach(function(a){
+    var k=a.key||a.type;
+    if(CUSTOM[k]){if(showCustom)rows.push(mk({type:k,name:a.name,message:a.message,team:a.team,top:a.top}));return;}
+    if(official.length>0&&seenOfficial[k])return;
+    rows.push(mk({type:k,name:a.name,message:a.message,team:a.team,top:a.top}));
+  });
+  return rows;
+}
+/* the awards render ON THE MAP, a centered card over the battle, revealed
+   only past game over (no spoilers mid-game) - replaces the old panel
+   below the map */
+function drawAwardsOverlay(model,tm){
+  var go=model.gameOverTm!==undefined?model.gameOverTm:-1;
+  var rows=awardRowsFor(model);
+  if(go<0||tm<go||rows.length===0)return;
+  /* harness probes - set only when the card actually DRAWS (past the
+     spoiler gate): they measure rendering, not availability */
+  window.AWARD_ROWS=rows.length;
+  window.AWARD_RUNNERS=0; /* runner-up medals drawn this frame */
+  var Wc=cv.width,Hc=cv.height;
+  var lh=34*DPR, pad=16*DPR, iw=20*DPR;
+  var bw=Math.min(Wc-32*DPR,(rows.length>8?580:470)*DPR);
+  var bh=pad*2+22*DPR+lh*rows.length;
+  var bx=(Wc-bw)/2, by=Math.max(12*DPR,(Hc-bh)/2);
+  cx.fillStyle="rgba(8,10,12,.86)";
+  cx.fillRect(bx,by,bw,bh);
+  cx.strokeStyle="rgba(255,255,255,.14)";
+  cx.lineWidth=1*DPR;
+  cx.strokeRect(bx+.5,by+.5,bw-1,bh-1);
+  cx.textBaseline="middle";
+  cx.fillStyle="#e8ecef";
+  cx.font="bold "+(15*DPR)+"px system-ui,sans-serif";
+  cx.textAlign="left";
+  cx.fillText("Awards",bx+pad,by+pad+8*DPR);
+  /* rank medals: gold/silver/copper discs with the place number, shared
+     by the winner row (1) and the runner-up line (2, 3) */
+  var RANK_COL=["#e8b63f","#b9c3c9","#c98d6b"];
+  var MED_R=7*DPR;
+  function drawMedal(x,y,rank){
+    cx.beginPath();cx.arc(x,y,MED_R,0,7);
+    cx.fillStyle=RANK_COL[rank-1]||RANK_COL[1];
+    cx.fill();
+    cx.strokeStyle="rgba(0,0,0,.35)";cx.lineWidth=1*DPR;cx.stroke();
+    cx.fillStyle="#14181b";
+    cx.font="bold "+(8.5*DPR)+"px system-ui,sans-serif";
+    cx.textAlign="center";
+    cx.fillText(String(rank),x,y+.5);
+    cx.textAlign="left";
+  }
+  rows.forEach(function(r,i){
+    var y0=by+pad*2+22*DPR+lh*i;
+    var cy=y0+lh/2;
+    var im=awardIconImg(r.type);
+    if(im.complete&&im.naturalWidth)cx.drawImage(im,bx+pad,cy-iw/2,iw,iw);
+    else{cx.fillStyle=teamColor(r.team);cx.beginPath();cx.arc(bx+pad+iw/2,cy,iw/2-1,0,7);cx.fill();}
+    var tx=bx+pad+iw+9*DPR;
+    /* line 1: gold 1st-place medal, award name, winner in their colour */
+    drawMedal(tx+MED_R,y0+9*DPR,1);
+    tx+=MED_R*2+8*DPR;
+    cx.font="bold "+(12.5*DPR)+"px system-ui,sans-serif";
+    cx.fillStyle="#e8ecef";
+    cx.fillText(r.name,tx,y0+9*DPR);
+    var nw=cx.measureText(r.name).width;
+    cx.fillStyle=teamColor(r.team);
+    cx.fillText(r.who||teamLabelOf(model,r.team),tx+nw+8*DPR,y0+9*DPR);
+    /* line 2: the autohost's message, then runner-ups from the tap */
+    cx.font=(10.5*DPR)+"px system-ui,sans-serif";
+    cx.fillStyle="#9aa6ad";
+    var msg=r.msg;
+    if(msg.length>72)msg=msg.slice(0,70)+"…";
+    cx.fillText(msg,tx,y0+24*DPR);
+    if(r.type!=="vet"&&r.top&&r.top.length>1){
+      /* runner-ups right of the message: silver 2nd and copper 3rd medal
+         discs matching the winner's gold one, names dimmed; max two
+         follow-ups, clipped at the card edge */
+      var rx2=tx+cx.measureText(msg).width+14*DPR;
+      var shown=0;
+      r.top.forEach(function(t,ti){
+        if(shown>=2)return;
+        if(t.team===r.team)return;
+        var lbl=teamLabelOf(model,t.team)+" "+(t.label||fmtK(t.cum));
+        var rank=ti+1;
+        if(rx2+MED_R*2+6*DPR+cx.measureText(lbl).width>bx+bw-pad)return;
+        drawMedal(rx2+MED_R,y0+24*DPR,rank);
+        window.AWARD_RUNNERS++;
+        rx2+=MED_R*2+6*DPR;
+        cx.font=(10.5*DPR)+"px system-ui,sans-serif";
+        cx.fillStyle="#828f96";
+        cx.fillText(lbl,rx2,y0+24*DPR);
+        rx2+=cx.measureText(lbl).width+12*DPR;
+        shown++;
+      });
+    }
+  });
+}
 var last=performance.now();
 /* frame governor: the rAF loop is what taxes weak CPUs.
    - paused and the time not moved (no seek): nothing changed, draw nothing —
@@ -2544,8 +3194,127 @@ if(iconScaleEl)iconScaleEl.oninput=function(){ICON_SCALE=(+this.value)/100;drawF
 /* collapsible panels: click a panel's header to collapse/expand it */
 document.querySelectorAll(".panel").forEach(function(p){
   var h=p.querySelector("h2");
-  if(h)h.onclick=function(){p.classList.toggle("collapsed");drawFrame();};
+  if(h)h.onclick=function(ev){
+    /* the close button is part of the header but must not collapse */
+    if(ev&&ev.target&&ev.target.closest&&ev.target.closest(".panel-x"))return;
+    p.classList.toggle("collapsed");drawFrame();
+  };
 });
+
+/* closable panels + the map-stats window: every header gains an X that
+   hides the whole section; the dropdown in the page head lists the
+   closed ones (marked) and re-opens them on pick */
+var PANEL_TARGETS=[];
+function syncPanelMenu(){
+  var menu=document.getElementById("panelMenu");if(!menu)return;
+  menu.innerHTML='<option value="">reopen panel…</option>'+
+    PANEL_TARGETS.map(function(t,i){
+      return '<option value="'+i+'">'+(t.isClosed()?"[closed] ":"")+t.label+'</option>';
+    }).join("");
+  menu.value="";
+}
+(function(){
+  document.querySelectorAll(".panel").forEach(function(p){
+    var h=p.querySelector("h2");if(!h)return;
+    /* the label is read BEFORE the button joins the header text */
+    PANEL_TARGETS.push({label:h.textContent.trim(),
+      isClosed:function(){return p.classList.contains("panel-closed");},
+      open:function(){p.classList.remove("panel-closed");}});
+    var btn=document.createElement("button");
+    btn.className="panel-x";btn.title="close this panel (reopen it from the page head)";
+    btn.innerHTML="&#10005;";
+    btn.onclick=function(e){e.stopPropagation();p.classList.add("panel-closed");syncPanelMenu();};
+    h.appendChild(btn);
+  });
+  var cw=document.getElementById("cmpWrap");
+  if(cw)PANEL_TARGETS.push({label:"Map statistics",
+    isClosed:function(){return cw.classList.contains("panel-closed");},
+    open:function(){cw.classList.remove("panel-closed");}});
+  var cx=document.getElementById("cmpX");
+  if(cx&&cw)cx.onclick=function(e){e.stopPropagation();cw.classList.add("panel-closed");syncPanelMenu();};
+  /* the stats window's own rows: each closes via its X and comes back
+     through the same dropdown */
+  CMP_STAT_NAMES.forEach(function(nm,si){
+    PANEL_TARGETS.push({label:"Stats: "+nm,
+      isClosed:function(){return CMP_CLOSED[si]===1;},
+      open:function(){delete CMP_CLOSED[si];
+        var hud=document.getElementById("cmpHud");if(hud)hud._sig=null;}});
+  });
+  /* row Xs are delegated (the rows are innerHTML-rebuilt every refresh) */
+  var ch=document.getElementById("cmpHud");
+  if(ch&&!ch._rowXBound){ch._rowXBound=true;
+    ch.addEventListener("click",function(e){
+      var b=e.target&&e.target.closest?e.target.closest(".cmp-row-x"):null;
+      if(!b)return;
+      CMP_CLOSED[+b.getAttribute("data-si")]=1;
+      ch._sig=null;
+      syncPanelMenu();
+      drawFrame();
+    });
+  }
+  /* the stats window's gear: a checkbox per stat row, rebuilt on every
+     open so it always reflects CMP_CLOSED; same settings-menu pattern
+     as the map's gear (click-away closes, row X's keep the menu's
+     states in sync through the rebuild) */
+  var gear=document.getElementById("cmpGear"),rowsMenu=document.getElementById("cmpRowsMenu");
+  if(gear&&rowsMenu){
+    gear.onclick=function(e){
+      e.stopPropagation();
+      if(rowsMenu.classList.contains("open")){rowsMenu.classList.remove("open");return;}
+      rowsMenu.innerHTML=CMP_STAT_NAMES.map(function(nm,si){
+        return '<label class="cmp-row-toggle"><input type="checkbox" data-si="'+si+'"'+
+          (CMP_CLOSED[si]!==1?" checked":"")+"> "+esc(nm)+'</label>';
+      }).join("");
+      rowsMenu.querySelectorAll("input").forEach(function(inp){
+        inp.onchange=function(){
+          var si=+inp.getAttribute("data-si");
+          if(inp.checked)delete CMP_CLOSED[si];else CMP_CLOSED[si]=1;
+          var hud=document.getElementById("cmpHud");if(hud)hud._sig=null;
+          syncPanelMenu();
+          drawFrame();
+        };
+      });
+      rowsMenu.classList.add("open");
+    };
+    document.addEventListener("click",function(e){
+      if(rowsMenu.classList.contains("open")&&!rowsMenu.contains(e.target)&&e.target!==gear)
+        rowsMenu.classList.remove("open");
+    });
+  }
+  var menu=document.getElementById("panelMenu");
+  if(menu)menu.onchange=function(){
+    var i=menu.value;if(i==="")return;
+    var tg=PANEL_TARGETS[+i];if(!tg)return;
+    tg.open();
+    syncPanelMenu();
+    drawFrame();
+  };
+  syncPanelMenu();
+})();
+/* the map-stats window drags by its body: grab anywhere, it clamps to
+   the stage; the X button is exempt */
+(function(){
+  var w=document.getElementById("cmpWrap");if(!w)return;
+  var drag=null;
+  w.addEventListener("pointerdown",function(e){
+    /* the topbar chips, the gear menu and the row X's are part of the
+       window but must not drag it */
+    if(e.target&&e.target.closest&&e.target.closest(".cmp-x,.cmp-row-x,#cmpRowsMenu"))return;
+    drag=[e.clientX,e.clientY,w.offsetLeft,w.offsetTop];
+    w.classList.add("dragging");
+  });
+  window.addEventListener("pointermove",function(e){
+    if(!drag)return;
+    var st=w.parentElement;
+    var nx=drag[2]+e.clientX-drag[0],ny=drag[3]+e.clientY-drag[1];
+    if(st){
+      nx=Math.max(0,Math.min(nx,st.clientWidth-w.offsetWidth));
+      ny=Math.max(0,Math.min(ny,st.clientHeight-w.offsetHeight));
+    }
+    w.style.left=nx+"px";w.style.top=ny+"px";
+  });
+  window.addEventListener("pointerup",function(){if(drag){drag=null;w.classList.remove("dragging");}});
+})();
 
 /* the gear menu: click to open/close; clicking anywhere else on the page
    closes it too */
@@ -2557,6 +3326,150 @@ if(cfgBtn&&cfgMenu){
     if(cfgMenu.classList.contains("open")&&e.target!==cfgMenu&&!cfgMenu.contains(e.target))cfgMenu.classList.remove("open");
   });
 }
+
+/* ---- player tracker (bottom right of the map) --------------------------
+   the pipette arms pick mode: tap any unit on the map and its OWNER
+   joins the tracker, rendered exactly like an army-tab block (bar +
+   tiles + hover card). X clears every tracked player. The body scrolls
+   vertically past its cap so a full FFA stays usable */
+var PT_SET={},PT_PICK=false,PT_COMPACT=false,PT_DEAD=false;
+/* wide layout: past 1.5x of the 1080p default width (280px -> 420px)
+   the tracked players flow in two vertical columns; runs every frame
+   (one classList toggle, no rebuild) so live resizes and window
+   resizes both track */
+function ptSyncWide(){
+  var w=document.getElementById("ptWrap"),b=document.getElementById("ptBody");
+  if(!w||!b)return;
+  b.classList.toggle("pt-wide",w.clientWidth>420);
+}
+function renderPTrack(model,tm){
+  var body=document.getElementById("ptBody");if(!body||!model)return;
+  ptSyncWide();
+  var keys=Object.keys(PT_SET).map(Number).sort(function(a,b){return a-b;});
+  var sig=keys.join(",")+":"+(PT_COMPACT?1:0)+(PT_DEAD?1:0)+":"+Math.floor(tm*2)+":"+model.units.length;
+  if(body._sig===sig)return;body._sig=sig;
+  if(!keys.length){body.innerHTML="";return;}
+  body.innerHTML=keys.map(function(k){return armyBlkHtml(model,k,tm,PT_COMPACT,PT_DEAD,true)||"";}).join("");
+  armyLabelPass(body);
+}
+(function(){
+  var pick=document.getElementById("ptPick"),clr=document.getElementById("ptClear"),
+      cmp=document.getElementById("ptCompact"),dead=document.getElementById("ptDead"),
+      body=document.getElementById("ptBody");
+  /* tracker buttons never bubble: an outside-click currently closes the
+     gear menu, and managing the tracker should not dismiss the settings */
+  if(pick)pick.onclick=function(e){
+    e.stopPropagation();
+    PT_PICK=!PT_PICK;
+    pick.classList.toggle("on",PT_PICK);
+    cv.style.cursor=PT_PICK?"crosshair":"";
+  };
+  if(clr)clr.onclick=function(e){
+    e.stopPropagation();
+    PT_SET={};PT_PICK=false;
+    if(pick){pick.classList.remove("on");}
+    cv.style.cursor="";
+    if(body){body.innerHTML="";body._sig=null;}
+    drawFrame();
+  };
+  if(cmp)cmp.onclick=function(e){
+    e.stopPropagation();
+    PT_COMPACT=!PT_COMPACT;
+    cmp.classList.toggle("on",PT_COMPACT);
+    if(body)body._sig=null;
+    drawFrame();
+  };
+  if(dead)dead.onclick=function(e){
+    e.stopPropagation();
+    PT_DEAD=!PT_DEAD;
+    dead.classList.toggle("on",PT_DEAD);
+    if(body)body._sig=null;
+    drawFrame();
+  };
+  /* the hover card is delegated here too - tracked blocks behave like
+     the army tab's tiles */
+  if(body&&!body._wtBound){body._wtBound=true;
+    /* the per-player remove chip (delegated like the hover card -
+       the blocks are innerHTML-rebuilt every refresh) */
+    body.addEventListener("click",function(e){
+      var b=e.target&&e.target.closest?e.target.closest(".p-x"):null;
+      if(!b)return;
+      delete PT_SET[+b.getAttribute("data-team")];
+      body._sig=null;
+      drawFrame();
+    });
+    body.addEventListener("mouseover",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&tile!==body._wt){body._wt=tile;wikiTipShow(tile,e);}
+      else if(!tile&&body._wt){body._wt=null;wikiTipHide();}
+    });
+    body.addEventListener("mousemove",function(e){if(body._wt)wikiTipMove(e);});
+    body.addEventListener("mouseout",function(e){
+      var tile=e.target&&e.target.closest?e.target.closest(".uarm"):null;
+      if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget))){body._wt=null;wikiTipHide();}
+    });
+    body.addEventListener("mouseleave",function(){body._wt=null;wikiTipHide();});
+  }
+})();
+
+/* the tracker moves and resizes: drag the head to reposition (the
+   buttons are exempt), drag the corner grip to size; the wrap is a
+   flex column, so a sized height flexes the body and lifts its 280px
+   cap (.pt-sized). Both drag surfaces clamp inside the stage */
+(function(){
+  var w=document.getElementById("ptWrap");if(!w)return;
+  var drag=null,rs=null;
+  w.addEventListener("pointerdown",function(e){
+    var t=e.target;
+    /* reposition: the HEAD is the drag bar, its buttons are not */
+    if(t&&t.closest&&t.closest(".pt-head")&&!(t.closest&&t.closest(".pt-btn"))){
+      e.preventDefault();
+      /* first move flips the bottom/right anchoring to top/left */
+      w.style.left=w.offsetLeft+"px";w.style.top=w.offsetTop+"px";
+      w.style.right="auto";w.style.bottom="auto";
+      drag=[e.clientX,e.clientY,w.offsetLeft,w.offsetTop];
+      return;
+    }
+    /* resize: the corner grip */
+    if(t&&t.closest&&t.closest(".pt-grip")){
+      e.preventDefault();
+      rs=[e.clientX,e.clientY,w.offsetWidth,w.offsetHeight];
+    }
+  });
+  window.addEventListener("pointermove",function(e){
+    var st=w.parentElement;
+    if(drag){
+      var nx=drag[2]+e.clientX-drag[0],ny=drag[3]+e.clientY-drag[1];
+      if(st){
+        nx=Math.max(0,Math.min(nx,st.clientWidth-w.offsetWidth));
+        ny=Math.max(0,Math.min(ny,st.clientHeight-w.offsetHeight));
+      }
+      w.style.left=nx+"px";w.style.top=ny+"px";
+    }else if(rs){
+      var nw=Math.max(280,rs[2]+e.clientX-rs[0]);
+      var nh=Math.max(90,rs[3]+e.clientY-rs[1]);
+      w.style.width=nw+"px";
+      w.style.height=nh+"px";
+      w.style.maxWidth="none"; /* the 44% cap would fight an explicit width */
+      w.classList.add("pt-sized");
+      ptSyncWide();
+    }
+  });
+  window.addEventListener("pointerup",function(){drag=null;rs=null;});
+})();
+
+/* dead-units toggle: invalidates both army surfaces on switch */
+(function(){
+  var el=document.getElementById("armyDead");
+  if(el&&!el._bound){el._bound=true;
+    el.onchange=function(){
+      ARMY_DEAD=el.checked;
+      var rows=document.getElementById("armyRows");if(rows)rows._armySig=null;
+      var body=document.getElementById("ptBody");if(body)body._sig=null;
+      drawFrame();
+    };
+  }
+})();
 
 /* fullscreen toggle: the whole replay PANEL (stage + seek controls) fills
    the screen via the Fullscreen API; when the API is missing or refuses
@@ -2692,10 +3605,28 @@ function zoomAt(sx,sy,factor){
       var d=Math.hypot(ux-p[0],uy-p[1]);
       if(d<bd){bd=d;best=u;}
     });
+    /* pipette mode: the tap claims the tapped unit's OWNER for the
+       tracker instead of selecting the unit */
+    if(PT_PICK){
+      if(best&&bd<=Math.max(16*DPR,14*VIEW.z)){
+        var ptTeam=ZkrReplay.teamAt(best,t);
+        if(ptTeam!==undefined&&ptTeam!==null)PT_SET[ptTeam]=1;
+        var ptb=document.getElementById("ptBody");if(ptb)ptb._sig=null;
+      }
+      if(!playing)drawFrame();
+      return;
+    }
     SEL=(best&&bd<=Math.max(16*DPR,14*VIEW.z))?best:null;
     if(!playing)drawFrame();
   });
-  window.addEventListener("keydown",function(e){if(e.key==="Escape")SEL=null;});
+  window.addEventListener("keydown",function(e){
+    if(e.key!=="Escape")return;
+    SEL=null;
+    /* Escape also disarms the pipette: the crosshair cursor must not
+       survive the keyboard shortcut */
+    if(PT_PICK){PT_PICK=false;cv.style.cursor="";
+      var pk=document.getElementById("ptPick");if(pk)pk.classList.remove("on");}
+  });
 })();
 
 /* hover tracking: the raw device-space pointer position, outside the drag
@@ -2819,14 +3750,27 @@ function renderUnitStats(model,live,tm){
 function installModel(model){
   MODEL=model;
   SEL=null; /* the old replay's selected unit must not keep drawing */
+  PT_SET={};PT_PICK=false; /* tracked players die with their replay */
+  var ptb0=document.getElementById("ptBody");if(ptb0){ptb0.innerHTML="";ptb0._sig=null;}
+  var ptp0=document.getElementById("ptPick");if(ptp0)ptp0.classList.remove("on");
   resetView(); /* each replay starts unzoomed and centered */
+  /* battle header: room name and matchmaking type from the catalog entry,
+     roster badge = participants + spectators straight from the roster */
+  document.getElementById("battleTitle").textContent=curReplay.title||"Replay";
+  document.getElementById("battleType").textContent=curReplay.type||"Casual";
+  var ps=model.players||[];
+  var np=ps.filter(function(p){return !p.spectator;}).length;
+  var ns=ps.filter(function(p){return p.spectator;}).length;
+  document.getElementById("battleRoster").textContent=
+    ns>0?np+" players + "+ns+" spectators":np+" players";
   document.getElementById("timeline").max=model.END;
   /* switching artifacts drops the render-signature caches: the counts
      alone must not decide that feed/chat/grid look "unchanged" across
      replays — the per-player grid's sig at t=0 is the constant "init"
      on every model, so without this it keeps the previous replay's rows
      until the first seek */
-  ["feed","chat","unitCounts"].forEach(function(id){var el=document.getElementById(id);if(el){el._sig=null;el._statSig=null;}});
+  ["feed","chat","unitCounts","cmpHud"].forEach(function(id){var el=document.getElementById(id);
+    if(el){el._sig=null;el._statSig=null;el._statSeen=null;}});
   initEcoControls(model);
   /* spectators straight from the roster - the old hardcoded mockup list
      named players that were never in the game; hide the panel entirely
@@ -2895,6 +3839,9 @@ requestAnimationFrame(loop); /* start the animation loop */
    its map backdrop at <art-minus-.zkr>.map.png (daemon writes one minimap
    PNG per artifact - fixed map.png would be clobbered by every resim) */
 var REPLAYS=[
+  /* each entry: label (picker), art (.zkr filename), title (the room
+     name - the header's h1), optional type (matchmaking badge, e.g.
+     "Casual" / "MatchMaker" / "Mission" - defaults to Casual) */
   /* the 5 Hz twin was dropped: 1 Hz is just as good to watch and a
      fraction of the bytes - the 1 Hz capture IS the Otago replay */
   {label:"Otago 8v8 · 1 Hz",art:"battle4.zkr",title:"[A] Teams All Welcome #1"},
@@ -2907,7 +3854,11 @@ var REPLAYS=[
   {label:"Comet Catcher · travelling-wreck demo",art:"battle5.zkr",title:"Comet Catcher Remake 1.8"},
   /* sandbox of the whole ZK roster (ships, hovers, chickens, planetary
      wars structures, comm levels): the icon-coverage proof */
-  {label:"Dual Icy Run · all-units demo",art:"battle6.zkr",title:"Dual Icy Run v3"}
+  {label:"Dual Icy Run · all-units demo",art:"battle6.zkr",title:"Dual Icy Run v3"},
+  /* auto-neutrals demo: map structures spawn for the GAIA team - the
+     viewer paints them as a bright-grey neutral side, and capturing one
+     recolours it live (first 5 minutes; re-run the full demo later) */
+  {label:"Flats and Forests · neutral-army demo (5 min test)",art:"battle7.zkr",title:"Flats and Forests v2.2"}
 ];
 var curReplay=REPLAYS[0];
 function loadArtifact(url){
@@ -2936,19 +3887,75 @@ function showArtifact(a){
 
 /* load one catalog entry; a failed fetch on a NON-default replay keeps the
    currently loaded one on screen (no synthetic takeover) */
+
+/* ---- the loading veil + asset preload ------------------------------------
+   replay switches used to show the OLD game's units running on the NEW
+   map (the map png usually arrives before the artifact parses) and the
+   first frames of a fresh game drew blank dots while its unit pics and
+   radar icons were still in flight. The veil covers the stage from the
+   first moment of a switch; the preloader warms every pic/icon cache
+   the model references and settles (loaded OR failed, 5 s straggler
+   cap) before the veil lifts. Tokens keep an abandoned switch's
+   settle callback from lifting a newer veil */
+var VEIL_TOK=0;
+function veilShow(txt){
+  var v=document.getElementById("loadVeil");if(!v)return ++VEIL_TOK;
+  var t=document.getElementById("loadVeilTxt");if(t)t.textContent=txt||"";
+  v.style.display="flex";
+  return ++VEIL_TOK;
+}
+function veilHide(tok){
+  if(tok!==undefined&&tok!==VEIL_TOK)return; /* a newer switch owns the veil */
+  var v=document.getElementById("loadVeil");if(v)v.style.display="none";
+}
+function preloadModelAssets(model,done){
+  var pending=0,settled=false,t0=Date.now();
+  function fin(){if(!settled&&pending<=0){settled=true;if(done)done();}}
+  function watch(im){
+    if(!im||!im.src)return;
+    if(im.complete||im.naturalWidth>0)return; /* cached/already in */
+    pending++;
+    var ok=false;
+    function settle(){if(!ok){ok=true;pending--;fin();}}
+    if(typeof im.addEventListener==="function"){
+      im.addEventListener("load",settle);
+      im.addEventListener("error",settle);
+      setTimeout(settle,5000); /* a lost asset never wedges the veil */
+    }else{
+      /* listener-less hosts (the test harness's Image stubs) get a
+         short poll instead of waiting out the 5 s cap */
+      (function poll(){
+        if(ok||im.complete||im.naturalWidth>0||Date.now()-t0>500){settle();return;}
+        setTimeout(poll,50);
+      })();
+    }
+  }
+  var defs={},icons={};
+  (model.units||[]).forEach(function(u){if(u.def)defs[u.def]=1;if(u.icon)icons[u.icon]=1;});
+  Object.keys(defs).forEach(function(d){watch(ZkrReplay.unitPicFor(d));});
+  Object.keys(icons).forEach(function(ic){watch(ZkrReplay.iconFor(ic));});
+  watch(mapImg);
+  fin(); /* everything already cached -> immediate */
+}
 function loadReplay(idx){
   if(idx<0||idx>=REPLAYS.length)return;
   curReplay=REPLAYS[idx];
+  var tok=veilShow("Loading "+(curReplay.label||curReplay.art)+"…");
   mapImg.src=curReplay.art.replace(/\.zkr$/i,"")+".map.png";
   loadArtifact(curReplay.art).then(function(a){
     var m=ZkrReplay.artifactToModel(a);
     if(!m.hasUnits){
       installModel(buildSyntheticModel());
       document.getElementById("simState").textContent=curReplay.art+" has no unit tracks \u2014 resim with the engine for full animation; synthetic preview";
+      veilHide(tok);
       return;
     }
     showArtifact(a);
+    /* the veil lifts when the pics/icons settled: the first frame the
+       user sees carries its art (no blank dots) */
+    preloadModelAssets(MODEL,function(){veilHide(tok);});
   }).catch(function(){
+    veilHide(tok);
     if(MODEL){
       document.getElementById("simState").textContent=curReplay.art+" not found \u2014 keep the previous replay, resim to produce it";
       return;

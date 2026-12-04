@@ -90,6 +90,15 @@ export interface TstRecord {
   unitsProduced: number; unitsDied: number; unitsKilled: number;
 }
 
+/** per-team income (production capacity) sample, polled every 15 s:
+ *  e = energy income, m = metal income, straight from the overdrive
+ *  gadget's rules params (GetTeamResources fallback otherwise);
+ *  mo = the OVERDRIVE metal component alone - FW's "Economic
+ *  Powerhouse" award integrates this stream over time */
+export interface IncRecord {
+  team: number; frame: number; e: number; m: number; mo?: number;
+}
+
 /** cumulative value-normalized damage per team, emitted once a second:
  *  raw damage scaled by the victim's cost/health ratio, overkill clamped
  *  to the hp the victim had left; emp tracks paralyzer damage separately */
@@ -100,6 +109,40 @@ export interface DmgRecord {
   cum: number;
   /** cumulative EMP (paralyzer) value-damage, for the game awards */
   emp: number;
+}
+
+/** per-team award-stat accumulator row (AWDS section), emitted once a
+ *  second per changed (team, field); field ids:
+ *  0 fire, 1 navy, 2 air, 3 shell, 4 nux, 5 kam, 6 comm, 7 repair,
+ *  8 cap, 9 share, 10 reclaim (see the widget's block comment) */
+export interface AwdRecord {
+  team: number;
+  field: number;
+  frame: number;
+  /** cumulative value for that (team, field) */
+  cum: number;
+}
+
+/** ZK's award category names (award_descs.lua order); the tap gadget emits
+ *  these strings, the ingest maps them to the packed u8 index */
+export const AWARD_TAP_TYPES = [
+  "pwn", "navy", "air", "nux", "shell", "fire", "emp", "slow", "disarm", "t3",
+  "cap", "share", "terra", "reclaim", "rezz", "vet", "ouch", "kam", "comm",
+  "mex", "mexkill", "rage", "head", "dragon", "heart", "sweeper",
+  // Future Wars award categories (permission granted by the FW developer):
+  // the tap gadget tracks them with FW's own callin code
+  "repair", "assistant", "missile",
+] as const;
+
+/** synced award-point flow row (GAWD section), one per changed
+ *  (awardType, team) per 15 s poll plus a final GameOver pass */
+export interface GawdRecord {
+  type: number;
+  team: number;
+  frame: number;
+  /** cumulative points for that (awardType, team); for "vet" the best
+   *  dead-unit experience value (ZK's own vet metric) */
+  cum: number;
 }
 
 export interface PosSample {
@@ -198,8 +241,21 @@ export interface SnapshotData {
   stockpile?: StockRecord[];
   /** cumulative value-normalized damage per team ("Dmg dealt") */
   dmg?: DmgRecord[];
+  /** per-team award metrics (class damage / repair / capture / share / reclaim) */
+  awd?: AwdRecord[];
+  /** synced-side award-point flow (GAWD section), recorded by the award-tap
+   *  gadget (see award_tap.ts): rows arrive from the game's own
+   *  GG.Awards.AddAwardPoints accumulator, so categories the unsynced
+   *  widget cannot see (slow / disarm / terra / rezz / vet) survive too */
+  gawd?: GawdRecord[];
+  /** the engine's gaia (neutral) team id, or -1 when unknown */
+  gaiaTeam?: number;
   /** per-team economy snapshots, polled every 15 s (widget tst rows) */
   tst?: TstRecord[];
+  /** per-team income (production capacity) samples, polled every 15 s
+   *  (widget inc rows): the history stream's produced columns are
+   *  demand-throttled, the awards need the real rate */
+  inc?: IncRecord[];
   startboxes?: StartboxData;
 }
 
@@ -220,7 +276,10 @@ export function newSnapshot(): SnapshotData {
     states: [],
     stockpile: [],
     dmg: [],
+    awd: [],
+    gawd: [],
     tst: [],
+    inc: [],
   };
 }
 
@@ -430,6 +489,46 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       }
       return;
     }
+    case "awd": {
+      // per-team award stats, batched by the widget once a second:
+      // p = [[team, field, frame, cum], ...] (fire/navy/air/shell/nux/kam/
+      // comm/repair/cap/share/reclaim; see AwdRecord)
+      const rows = (snap.awd ??= []);
+      for (const row of (ev["p"] ?? []) as Array<[number, number, number, number]>) {
+        if (!Array.isArray(row) || row.length < 4) continue;
+        rows.push({ team: num(row[0], -1), field: num(row[1], -1), frame: num(row[2], 0), cum: num(row[3], 0) });
+      }
+      return;
+    }
+    case "gawd": {
+      // synced award-point flow (award-tap gadget): d = [[type, team, cum], ...],
+      // sparse per changed (type, team) every 15 s plus a final GameOver pass.
+      // The type is ZK's own award category string (AWARD_TAP_TYPES).
+      const rows = (snap.gawd ??= []);
+      const types = new Map<string, number>(AWARD_TAP_TYPES.map((t, i) => [t, i]));
+      for (const row of (ev["d"] ?? []) as Array<[string, number, number]>) {
+        if (!Array.isArray(row) || row.length < 3) continue;
+        const type = types.get(String(row[0]));
+        if (type === undefined) continue; // unknown category: not packable
+        rows.push({ type, team: num(row[1], -1), frame: num(ev["f"], 0), cum: num(row[2], 0) });
+      }
+      return;
+    }
+    case "trf": {
+      // unit team change (capture / give), polled by the widget once a
+      // second: u = unitID, o = old team, n = new team; packed as a
+      // "transfer" EVNT record (int1 = new team, int2 = old team)
+      snap.events.push({
+        kind: "transfer", frame: num(ev["f"], 0), unitID: num(ev["u"], -1),
+        int1: num(ev["n"], -1), int2: num(ev["o"], -1), int3: -1,
+      });
+      return;
+    }
+    case "gaia": {
+      // the engine's gaia (neutral) team id, emitted once at start
+      snap.gaiaTeam = num(ev["g"], -1);
+      return;
+    }
     case "tst": {
       // widget team-stat rows (the ECO timeline): p = [[team, frame,
       // metalProduced, metalUsed, metalExcess, energyProduced, energyUsed,
@@ -445,6 +544,19 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
           damageDealt: num(row[8], 0), damageReceived: num(row[9], 0),
           unitsProduced: num(row[10], 0), unitsDied: num(row[11], 0), unitsKilled: num(row[12], 0),
         });
+      }
+      return;
+    }
+    case "inc": {
+      // widget income samples (production capacity, per the player list):
+      // d = [[team, energyIncome, metalIncome, overdriveMetal?], ...] -
+      // the produced columns in tst are demand-throttled and miss idle
+      // overproduction; the 4th element exists on widget v2+ recordings
+      // (older artifacts carry 3-element rows, mo reads 0)
+      const rows = (snap.inc ??= []);
+      for (const row of (ev["d"] ?? []) as Array<[number, number, number, number]>) {
+        if (!Array.isArray(row) || row.length < 3) continue;
+        rows.push({ team: num(row[0], -1), frame: num(ev["f"], 0), e: num(row[1], 0), m: num(row[2], 0), mo: num(row[3], 0) });
       }
       return;
     }
