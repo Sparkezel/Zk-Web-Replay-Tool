@@ -2616,6 +2616,21 @@ function drawAwardsOverlay(model,tm){
   cx.font="bold "+(15*DPR)+"px system-ui,sans-serif";
   cx.textAlign="left";
   cx.fillText("Awards",bx+pad,by+pad+8*DPR);
+  /* rank medals: gold/silver/copper discs with the place number, shared
+     by the winner row (1) and the runner-up line (2, 3) */
+  var RANK_COL=["#e8b63f","#b9c3c9","#c98d6b"];
+  var MED_R=7*DPR;
+  function drawMedal(x,y,rank){
+    cx.beginPath();cx.arc(x,y,MED_R,0,7);
+    cx.fillStyle=RANK_COL[rank-1]||RANK_COL[1];
+    cx.fill();
+    cx.strokeStyle="rgba(0,0,0,.35)";cx.lineWidth=1*DPR;cx.stroke();
+    cx.fillStyle="#14181b";
+    cx.font="bold "+(8.5*DPR)+"px system-ui,sans-serif";
+    cx.textAlign="center";
+    cx.fillText(String(rank),x,y+.5);
+    cx.textAlign="left";
+  }
   rows.forEach(function(r,i){
     var y0=by+pad*2+22*DPR+lh*i;
     var cy=y0+lh/2;
@@ -2623,7 +2638,9 @@ function drawAwardsOverlay(model,tm){
     if(im.complete&&im.naturalWidth)cx.drawImage(im,bx+pad,cy-iw/2,iw,iw);
     else{cx.fillStyle=teamColor(r.team);cx.beginPath();cx.arc(bx+pad+iw/2,cy,iw/2-1,0,7);cx.fill();}
     var tx=bx+pad+iw+9*DPR;
-    /* line 1: award name + winner in their team colour */
+    /* line 1: gold 1st-place medal, award name, winner in their colour */
+    drawMedal(tx+MED_R,y0+9*DPR,1);
+    tx+=MED_R*2+8*DPR;
     cx.font="bold "+(12.5*DPR)+"px system-ui,sans-serif";
     cx.fillStyle="#e8ecef";
     cx.fillText(r.name,tx,y0+9*DPR);
@@ -2637,10 +2654,9 @@ function drawAwardsOverlay(model,tm){
     if(msg.length>72)msg=msg.slice(0,70)+"…";
     cx.fillText(msg,tx,y0+24*DPR);
     if(r.type!=="vet"&&r.top&&r.top.length>1){
-      /* runner-ups right of the message: rank-numbered medal colours
-         (2 silver, 3 copper - the winner's gold is the trophy above),
-         names dimmed; max two follow-ups, clipped at the card edge */
-      var RANK_COL=["#e8b63f","#b9c3c9","#c98d6b"];
+      /* runner-ups right of the message: silver 2nd and copper 3rd medal
+         discs matching the winner's gold one, names dimmed; max two
+         follow-ups, clipped at the card edge */
       var rx2=tx+cx.measureText(msg).width+14*DPR;
       var shown=0;
       r.top.forEach(function(t,ti){
@@ -2648,10 +2664,10 @@ function drawAwardsOverlay(model,tm){
         if(t.team===r.team)return;
         var lbl=teamLabelOf(model,t.team)+" "+(t.label||fmtK(t.cum));
         var rank=ti+1;
-        if(rx2+cx.measureText(rank+". "+lbl).width>bx+bw-pad)return;
-        cx.fillStyle=RANK_COL[rank-1]||"#b9c3c9";
-        cx.fillText(rank+".",rx2,y0+24*DPR);
-        rx2+=cx.measureText(rank+". ").width;
+        if(rx2+MED_R*2+6*DPR+cx.measureText(lbl).width>bx+bw-pad)return;
+        drawMedal(rx2+MED_R,y0+24*DPR,rank);
+        rx2+=MED_R*2+6*DPR;
+        cx.font=(10.5*DPR)+"px system-ui,sans-serif";
         cx.fillStyle="#828f96";
         cx.fillText(lbl,rx2,y0+24*DPR);
         rx2+=cx.measureText(lbl).width+12*DPR;
