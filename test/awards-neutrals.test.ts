@@ -72,6 +72,7 @@ function awardsFixture() {
       [10, "tank", 500, 1000, 1, "tank", "Tank"],
       [11, "staticmex", 400, 1500, 0, "bu", "Metal Extractor"],
       [12, "dyncomm_base", 1200, 3000, 1, "comm", "Commander"],
+      [13, "energyfusion", 500, 3000, 0, "bu", "Fusion Reactor"],
     ] },
     evnt: { maxFrame: 3600, records: [
       // unit 1: team 0, captured by team 1 at frame 900 (30 s)
@@ -86,6 +87,9 @@ function awardsFixture() {
       // 3 commanders of team 0 die to team 1 (Head Hunter)
       ...[11, 12, 13].map((uid) => ({ kind: "spawn", frame: 6, unitID: uid, int1: 12, int2: 0, int3: -1 })),
       ...[11, 12, 13].map((uid) => ({ kind: "death", frame: 2500, unitID: uid, int1: 99, int2: 1, int3: -1 })),
+      // unit 25: team 1's fusion reactor, online from t=30 to gameover -
+      // the Economic Powerhouse's structure-derived capacity input
+      { kind: "spawn", frame: 900, unitID: 25, int1: 13, int2: 1, int3: -1 },
       // a same-team kill and a gaia victim must never credit
       { kind: "spawn", frame: 6, unitID: 20, int1: 10, int2: 1, int3: -1 },
       { kind: "death", frame: 2600, unitID: 20, int1: 90, int2: 1, int3: -1 },
@@ -97,6 +101,7 @@ function awardsFixture() {
       { unitID: 2, defID: 11, firstFrame: 6, samples: samples([0.2, 30, 60], 0.6, [255, 255, 240]) },
       ...[11, 12, 13].map((uid) => ({ unitID: uid, defID: 12, firstFrame: 6, samples: samples([0.2, 40], 0.4, [255, 255]) })),
       { unitID: 20, defID: 10, firstFrame: 6, samples: samples([0.2, 50], 0.8, [255, 255]) },
+      { unitID: 25, defID: 13, firstFrame: 900, samples: samples([30, 60, 100], 0.3, [255, 255, 255]) },
     ] },
     eco: { period: 15, teams: [
       { team: 0, stats: [
@@ -175,10 +180,11 @@ test("model: awards compute from eco/dmg/awds/deaths with ZK's qualification bar
   assert.deepEqual([byKey.executioner.team, byKey.executioner.message], [1, "Value destroyed: 3,600"]);
   // subsidization strategy (FW): tap assist metal 800 > mean damage 500
   assert.deepEqual([byKey.assistant.team, byKey.assistant.message], [1, "800 metal used for assisting allies"]);
-  // economic powerhouse: AVERAGE power - cumulative energyProduced (12,200
-  // over 105 s) / game length = 116/s for team 1, well over the 10/s floor;
-  // team 0's 3,000/105 = 29/s loses
-  assert.deepEqual([byKey.economist.team, byKey.economist.message], [1, "Average power: 116/s"]);
+  // economic powerhouse: average GRIDDABLE capacity - team 1's fusion
+  // (35 e/s) online t=30..110 = 2,800 energy-seconds / 110 s game = 25/s,
+  // over the 10/s floor; capacity counts idle generators, unlike the
+  // demand-throttled produced counter
+  assert.deepEqual([byKey.economist.team, byKey.economist.message], [1, "Average power: 25/s"]);
   // missile marauder (FW): tap missile damage 2000 clears FW's 1000 floor
   assert.deepEqual([byKey.missile.team, byKey.missile.message], [1, "Damaged value: 2,000"]);
   // attrition ace (FW): value-killed/value-lost as a percentage - team 1

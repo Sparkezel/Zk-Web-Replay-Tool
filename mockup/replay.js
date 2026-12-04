@@ -2802,24 +2802,50 @@
       }
     }
     {
-      /* economic powerhouse: highest AVERAGE power - the engine's own
-         cumulative energyProduced (the eco graph's series, per TEAM, so
-         per player in one-player teams and never the allyteam-pooled OD
-         param) divided by the game length. Reclaimed energy contaminates
-         it slightly, but generator output dwarfs reclaim in practice.
-         Floor of 10/s average keeps trivial games from awarding it */
-      const avgPower = (team) => {
-        const s = ecoSeriesByTeam[team];
-        const pts = s ? s.series.energyProduced : null;
-        if (!pts || pts.length < 2) return 0;
-        const dur = pts[pts.length - 1][0] - pts[0][0];
-        return dur > 0 ? Math.max(0, pts[pts.length - 1][1]) / dur : 0;
-      };
-      const w = maxTeamOf(avgPower);
+      /* economic powerhouse: highest AVERAGE GRIDDABLE energy - each
+         live energy structure counts its energyMake for as long as it
+         stands (captured structures follow their team timeline),
+         integrated and divided by the game length. Capacity, not the
+         engine's produced counter: overproduced energy feeds overdrive,
+         so a full-storage grid undercounts in "produced" - the award
+         must see every generator, idle or not. Wind generators average
+         1.2 x mid-strength (ZK's default wind walks 0..2.5 uniformly,
+         and none of our maps override it) = 1.5 e/s per mill */
+      const ENERGY_MAKE = { energysolar: 2, energywind: 1.5, energygeo: 25,
+        energyheavygeo: 100, energyfusion: 35, energysingu: 225 };
+      const capEnd = gameOverFrame >= 0 ? gameOverFrame / 30 : (() => {
+        let last = 0;
+        for (const t of awardTeams) {
+          const s = ecoSeriesByTeam[t];
+          const p = s && s.series.energyProduced;
+          if (p && p.length > 0) last = Math.max(last, p[p.length - 1][0]);
+        }
+        return last;
+      })();
+      const capDur = capEnd > 0 ? capEnd : 1;
+      const capInt = {};
+      for (const u of units) {
+        const mk = ENERGY_MAKE[u.def];
+        if (!mk) continue;
+        const b = u.born !== undefined ? u.born : 0;
+        const d = u.died > 0 ? u.died : capEnd;
+        if (d <= b) continue;
+        /* segments by ownership: spawn team until the first transfer,
+           then the latest row (teamLog rows are [t, team], sorted) */
+        const segs = [[b, u.team]];
+        if (u.teamLog) for (const row of u.teamLog) segs.push([row[0], row[1]]);
+        for (let i = 0; i < segs.length; i++) {
+          const t0 = segs[i][0];
+          const t1 = i + 1 < segs.length ? Math.min(segs[i + 1][0], d) : d;
+          if (t1 > t0) capInt[segs[i][1]] = (capInt[segs[i][1]] || 0) + mk * (t1 - t0);
+        }
+      }
+      const avgCap = (t) => (capInt[t] || 0) / capDur;
+      const w = maxTeamOf(avgCap);
       if (w && w[1] >= 10) {
         awards.push({ team: w[0], key: "economist", name: "Economic Powerhouse",
           message: "Average power: " + fmtA(w[1]) + "/s",
-          top: topTeamsOf(avgPower, (t) => fmtA(avgPower(t)) + "/s") });
+          top: topTeamsOf(avgCap, (t) => fmtA(avgCap(t)) + "/s") });
       }
     }
     {

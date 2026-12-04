@@ -1546,7 +1546,10 @@ function draw(model,tm){profSeg("backdrop");
         st.x+=(cur.x-st.x)*k;st.y+=(cur.y-st.y)*k;st.t=tm;
       }
       var alpha=age>CUR_STALE-3?(CUR_STALE-age)/3:1;
-      var col=teamColor(cteam);
+      /* teamColor() returns HEX - composing it into rgba() makes invalid
+         CSS the canvas silently drops (every cursor painted in the last
+         fillStyle: terrain brown). teamColorStr() is the r,g,b triple */
+      var col=teamColorStr(cteam);
       cx.save();
       cx.translate(st.x*W,st.y*H);
       cx.scale(DPR,DPR);
