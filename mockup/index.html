@@ -14,12 +14,6 @@
   body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
   a{color:#7fc454;text-decoration:none}
 
-  /* ---- top nav (zero-k.info style) ---- */
-  .navbar{background:#151a1c;border-bottom:2px solid var(--accent2);display:flex;align-items:center;gap:22px;padding:0 18px;height:46px}
-  .navbar .logo{font-weight:800;letter-spacing:1px;color:var(--accent);font-size:16px}
-  .navbar a{color:#aab4ba;font-size:13px}
-  .navbar a:hover{color:var(--accent)}
-  .nav-right{margin-left:auto;display:flex;gap:14px;align-items:center}
   .nav-right input{background:#0f1314;border:1px solid var(--line);color:var(--txt);padding:3px 8px;font-size:12px;width:110px;border-radius:3px}
 
   .wrap{max-width:none;margin:0 auto;padding:18px} /* full screen width - the old 1180px cap left half the screen dead; the canvas backing store follows its CSS box (fitCanvas) */
@@ -178,7 +172,10 @@
     padding:7px 9px;font-size:11.5px;color:#e8ecef;line-height:1.55;box-shadow:0 3px 12px rgba(0,0,0,.4)}
   /* per-player army rows: unit pics with the alive count badged INSIDE
      the icon's bottom-right, white on a 1px black border */
-  .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #30373b;flex-wrap:wrap}
+  .army-p{display:flex;align-items:center;gap:8px;padding:5px 8px;flex-wrap:wrap}
+  /* the 1px player separators only return once a player is fully dead
+     (the blacked-out bar carries the row) - living players sit flush */
+  .army-blk.dead .army-p{border-bottom:1px solid #30373b}
   .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
@@ -223,11 +220,17 @@
   .army-cell{min-width:0}
   /* the divider between the two sides: the middle gap becomes a rule */
   .army-row .army-cell+.army-cell{border-left:1px solid var(--line);padding-left:16px}
-  .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px}
+  .army-head{font-weight:700;font-size:13px;padding:2px 0 8px;letter-spacing:.5px;text-align:center}
   .army-blk{padding:2px 0 6px}
   .army-bar-wrap{position:relative;margin-bottom:13px;padding-top:12px;overflow:hidden}
   .army-bar{display:flex;width:100%;height:14px;border-radius:2px;overflow:hidden;background:#1b2126}
+  /* a player who lost every unit keeps their block: the bar blacks out
+     so the column never reflows as players die */
+  .army-bar-dead{background:#05070a}
   .army-seg{position:relative;min-width:2px}
+  /* the in-construction segment wears black diagonal stripes over its
+     grey, telling "money in the oven" apart from owned value */
+  .army-seg-prod{background:repeating-linear-gradient(45deg,#8a9096 0 5px,#14171a 5px 10px)}
   .army-seg .army-seg-cap{position:absolute;right:0;top:0;bottom:0;width:3px;border-right:3px solid currentColor;box-shadow:-3px 0 6px -1px currentColor}
   /* the segment's TOTAL metal value rides ABOVE the bar (it clipped
      top and bottom inside the old 7px bar); k-formatted above 1000 */
@@ -250,16 +253,6 @@
 </style>
 </head>
 <body>
-
-<nav class="navbar">
-  <span class="logo">Zero-K</span>
-  <a href="#">Home</a><a href="#">Play</a><a href="#">Maps</a><a href="#">Replays</a>
-  <a href="#">Units</a><a href="#">Forum</a><a href="#">Clans</a>
-  <span class="nav-right">
-    <a href="#">Wiki</a><a href="#">PlanetWars</a><a href="#">Donate</a>
-    <input placeholder="Search…">
-  </span>
-</nav>
 
 <div class="wrap">
   <div class="crumbs">Home › Replays › Battle detail</div>
@@ -2539,8 +2532,9 @@ function armyBlkHtml(model,team,tm){
       var segs="",lbls="",cum=0;
       ARMY_SEG.forEach(function(p){
         var v=bar[p[0]];if(v<=0)return;
-        segs+='<div class="army-seg" data-vc="'+p[0]+'" style="flex-grow:'+v+
-          ';background:'+p[1]+';color:'+p[1]+'">'+
+        var isProd=p[0]==="prod";
+        segs+='<div class="army-seg'+(isProd?" army-seg-prod":"")+'" data-vc="'+p[0]+'" style="flex-grow:'+v+
+          (isProd?"":';background:'+p[1])+';color:'+p[1]+'">'+
           '<span class="army-seg-val">'+(v>=1000?(Math.round(v/100)/10)+"k":Math.round(v))+'</span>'+
           '<i class="army-seg-cap"></i></div>';
         cum+=v;
@@ -2549,8 +2543,13 @@ function armyBlkHtml(model,team,tm){
       });
       if(segs)barHtml='<div class="army-bar-wrap"><div class="army-bar">'+segs+
         '</div><span class="army-lbls">'+lbls+'</span></div>';
+    }else{
+      /* zero current value = every unit gone: keep the block in place
+         with a blacked-out bar (and the dead-row separator) instead of
+         collapsing the column as players die */
+      barHtml='<div class="army-bar-wrap"><div class="army-bar army-bar-dead"></div></div>';
     }
-    html+='<div class="army-blk">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
+    html+='<div class="army-blk'+(bt<=0?" dead":"")+'">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
       teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span><span class="p-icons">';
     rows.forEach(function(r){
       var pic=ZkrReplay.unitPicFor(r.def);

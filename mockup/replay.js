@@ -1032,6 +1032,22 @@
       const ch = commChassisOfDef(defNameOfUnit(childId));
       if (ch) commPicAlias.set(vd, "comm" + ch);
     }
+    /* never-morphed profile comms (cNNN_base with no morph chain) never
+       get an alias above, but the def table carries their chassis's base
+       HP - identical across every artifact we have (Guardian/assault
+       4400, Strike 4200, Engineer/support 3800, Recon 3250; verified
+       exact on every morphed profile comm). An HP-module comm landing
+       exactly on another chassis's base would alias to that portrait -
+       rare, and still a commander face instead of a radar icon; a
+       modded hp that matches no base keeps the radar fallback */
+    const COMM_HP_PIC = { 4400: "assault", 4200: "strike", 3800: "support", 3250: "recon" };
+    for (const r of (artifact.unitDefs ? artifact.unitDefs.units : [])) {
+      const dn = r && r[1];
+      if (!dn || commChassisOfDef(dn) || commPicAlias.has(dn)) continue;
+      if (!/^c\d+_base$/.test(dn)) continue;
+      const ch = COMM_HP_PIC[r[3]];
+      if (ch) commPicAlias.set(dn, "comm" + ch);
+    }
     const wdef = new Map();
     for (const w of (artifact.weaponDefs ? artifact.weaponDefs.weapons : [])) wdef.set(w.id, w);
 
@@ -1245,6 +1261,30 @@
     for (let ai = 0; ai < ((artifact.roster && artifact.roster.allyteams) || []).length; ai++) {
       const nm = artifact.roster.allyteams[ai] && artifact.roster.allyteams[ai].name;
       if (typeof nm === "string" && nm !== "") allyNames[ai] = nm;
+    }
+    /* most startscripts leave their allyteams unnamed (Otago's carries
+       only numallies), so a named side has to come from somewhere else:
+       the start boxes. Each box's centroid reads as a compass octant
+       (x grows eastward, z southward) - Otago's boxes sit in the SW and
+       NE corners, so its headers read "Southwest"/"Northeast" like the
+       in-game start picker instead of a bare "Team 1/2" */
+    if (artifact.startboxesData && Array.isArray(artifact.startboxesData.ally)) {
+      const boxesById = new Map();
+      for (const b of artifact.startboxesData.boxes || []) {
+        let cx = 0, cz = 0, n = 0;
+        for (const poly of b.polys || []) for (const v of poly) { cx += v[0]; cz += v[1]; n++; }
+        if (n > 0) boxesById.set(b.id, [cx / n, cz / n]);
+      }
+      const COMPASS = ["East", "Southeast", "South", "Southwest", "West", "Northwest", "North", "Northeast"];
+      for (const pair of artifact.startboxesData.ally) {
+        const ai = pair[0], boxId = pair[1];
+        if (allyNames[ai] !== undefined) continue;
+        const c = boxesById.get(boxId);
+        if (!c) continue;
+        let oct = Math.round(Math.atan2(c[1] - 0.5, c[0] - 0.5) / (Math.PI / 4));
+        if (oct < 0) oct += 8;
+        allyNames[ai] = COMPASS[oct % 8];
+      }
     }
 
     /* per-player roster rows for the Teams table: name, elo, level, clan
