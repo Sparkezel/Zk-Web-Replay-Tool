@@ -14,7 +14,14 @@ const artifact = process.argv[2] ?? "mockup/battle4.zkr";
 // ---------- DOM stubs ----------
 function makeClassList() {
   const s = new Set();
-  return { add: (c) => s.add(c), remove: (c) => s.delete(c), contains: (c) => s.has(c) };
+  return { add: (c) => s.add(c), remove: (c) => s.delete(c), contains: (c) => s.has(c),
+    /* toggle(cls, force) with the DOM's return value, matching the page's
+       button .on-class toggles */
+    toggle(cls, force) {
+      const want = force === undefined ? !s.has(cls) : !!force;
+      if (want) s.add(cls); else s.delete(cls);
+      return want;
+    } };
 }
 const elements = new Map();
 function makeEl(id, kind = "div") {
@@ -297,6 +304,18 @@ try {
     ptHtml = String(byIdReal("ptBody").innerHTML || "");
     const cmpTiles = (ptHtml.match(/class="uarm cmp/g) || []).length;
     globalThis.PT_COMPACT = false;
+    const pd = byIdReal("ptDead");
+    if (pd && typeof pd.onclick === "function") {
+      globalThis.PT_SET = { 0: 1 };
+      pd.onclick.call(pd, { stopPropagation() {} });
+      globalThis.renderPTrack(globalThis.MODEL, 600);
+      console.log("tracker dead-on: redCounts=" +
+        (String(byIdReal("ptBody").innerHTML || "").match(/class="r"/g) || []).length);
+      pd.onclick.call(pd, { stopPropagation() {} });
+    } else {
+      console.error("TRACKER PROBE FAILED: ptDead onclick not bound");
+      process.exit(8);
+    }
     console.log("tracker probes: blocks=" +
       (ptHtml.match(/class="army-blk/g) || []).length +
       " pics=" + pics + " compactTiles=" + cmpTiles);

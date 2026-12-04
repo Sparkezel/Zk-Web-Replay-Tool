@@ -37,6 +37,13 @@
   .panel.collapsed h2::after{content:"▸"}
   .panel.collapsed > *:not(h2){display:none}
   .panel h2{margin:0;padding:9px 14px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line)}
+  /* closable panels: the X sits right in the header (the collapse
+     chevron keeps its float); a closed panel is gone entirely until
+     re-opened from the page-head dropdown */
+  .panel.panel-closed{display:none}
+  .panel-x{float:right;background:none;border:none;color:#6b767d;font-size:11px;
+    cursor:pointer;padding:0 4px;margin-top:1px;border-radius:3px;line-height:1}
+  .panel-x:hover{color:#fff;background:#283033}
   .panel .bd{padding:12px 14px}
   table.meta{border-collapse:collapse;width:100%;font-size:13px}
   table.meta td{padding:4px 8px;border-bottom:1px solid #30373b}
@@ -58,8 +65,16 @@
   /* the comparison HUD: one row per stat, total on the label line,
      the two sides' share percentages flanking the bar; green = allyteam
      0's side, red = the other (same colours as the startbox fill) */
-  #cmpHud{position:absolute;left:12px;top:44px;z-index:5;width:230px;
-    display:flex;flex-direction:column;gap:8px;pointer-events:none}
+  /* the stats window: drag by its body, X in the corner closes it; the
+     bars carry 10% tick markers over the segments */
+  .cmp-wrap{position:absolute;left:12px;top:44px;z-index:5;width:230px;cursor:grab}
+  .cmp-wrap.dragging{cursor:grabbing}
+  .cmp-wrap.panel-closed{display:none}
+  .cmp-x{position:absolute;top:-1px;right:-1px;z-index:2;background:rgba(20,24,26,.9);
+    border:1px solid #30373b;border-radius:4px;color:#6b767d;font-size:10px;
+    width:16px;height:16px;line-height:1;cursor:pointer;padding:0}
+  .cmp-x:hover{color:#fff}
+  #cmpHud{display:flex;flex-direction:column;gap:8px}
   #cmpHud .cmp-row{background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 8px}
   #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
   #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
@@ -67,7 +82,11 @@
   #cmpHud .cmp-top .cmp-side{font-weight:700;margin-left:9px}
   #cmpHud .cmp-line{display:flex;align-items:center;gap:6px}
   #cmpHud .cmp-pct{font-size:10px;font-weight:700;width:34px;flex:none;text-align:center}
-  #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126}
+  #cmpHud .cmp-bar{flex:1;display:flex;height:7px;border-radius:2px;overflow:hidden;background:#1b2126;position:relative}
+  /* 10% read markers: dark ticks every tenth over the coloured split */
+  #cmpHud .cmp-bar::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(90deg,rgba(0,0,0,.35) 1px,transparent 1px);
+    background-size:10% 100%}
   .cfg-btn{position:absolute;top:10px;right:12px;z-index:6;width:32px;height:30px;border-radius:4px;
     border:1px solid var(--line);background:rgba(20,24,26,.8);color:#c4ccd1;font-size:15px;cursor:pointer;line-height:1}
   .cfg-btn:hover{background:#1d2225;color:#fff}
@@ -185,7 +204,7 @@
     background:rgba(13,17,19,.93);border:1px solid var(--line);border-radius:6px;
     box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:auto}
   .pt-head{display:flex;justify-content:space-between;align-items:center;gap:6px;
-    padding:4px 6px;border-bottom:1px solid var(--line)}
+    padding:4px 6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .pt-btn{background:#1a1f22;border:1px solid var(--line);color:#c4ccd1;border-radius:4px;
     font-size:11px;padding:2px 8px;cursor:pointer;white-space:nowrap}
   .pt-btn:hover{color:#fff}
@@ -290,6 +309,8 @@
     <h1 id="battleTitle">[A] Teams All Welcome #1</h1>
     <span class="badge" id="battleType">Casual</span>
     <span class="badge" id="battleRoster">8 players</span>
+    <!-- closed panels re-open from here -->
+    <select id="panelMenu" class="pick" title="re-open a closed panel"><option value="">reopen panel…</option></select>
   </div>
 
   <div class="grid">
@@ -314,8 +335,13 @@
                .checked straight from them wherever they live -->
           <!-- battle-stat comparison HUD: side totals vs side totals in
                the map's left whitespace; hidden when the game has no
-               second side (nothing to compare) -->
-          <div id="cmpHud"></div>
+               second side (nothing to compare). Draggable by its body,
+               closable via the X, restorable from the page-head
+               dropdown - width/margins moved to the wrapper -->
+          <div id="cmpWrap" class="cmp-wrap">
+            <button id="cmpX" class="cmp-x" title="hide the stats window">&#10005;</button>
+            <div id="cmpHud"></div>
+          </div>
           <button id="cfgBtn" class="cfg-btn" title="display settings">&#9881;&#65038;</button>
           <!-- player tracker (bottom right): the pipette picks players
                straight off the map, X clears them; each tracked player
@@ -324,6 +350,7 @@
             <div class="pt-head">
               <button id="ptPick" class="pt-btn" title="pick players: click, then tap any of their units on the map">&#8982;&#65038; pick player</button>
               <span style="display:flex;gap:6px">
+                <button id="ptDead" class="pt-btn" title="show this player's dead unit types">dead</button>
                 <button id="ptCompact" class="pt-btn" title="compact: radar icons instead of unit pics">compact</button>
                 <button id="ptClear" class="pt-btn" title="clear tracked players">&#10005;</button>
               </span>
@@ -2587,7 +2614,10 @@ function armyHeadHtml(model,teams){
 }
 /* ONE player's block (bar + tiles); renderArmy pairs the sides'
     i-th players into the same grid row */
-function armyBlkHtml(model,team,tm,compact){
+function armyBlkHtml(model,team,tm,compact,showDead){
+  /* the tracker passes its own dead-units flag; the army tab falls back
+     to its checkbox */
+  var showD=showDead===undefined?ARMY_DEAD:showDead;
   var html="";
   {
     var rows=ZkrReplay.armyAt(model,team,tm);
@@ -2602,7 +2632,7 @@ function armyBlkHtml(model,team,tm,compact){
       });}
     /* dead-units toggle off: a type that exists only as losses hides
        entirely; on, it shows with a greyed pic and its g/r counts */
-    if(!ARMY_DEAD)rows=rows.filter(function(r){return r.built>0||r.nb>0;});
+    if(!showD)rows=rows.filter(function(r){return r.built>0||r.nb>0;});
     /* tiles grouped: commander, factories, econ, defense, other
        statics, then the mobile army on its own line, most expensive
        first */
@@ -2694,7 +2724,7 @@ function armyBlkHtml(model,team,tm,compact){
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
         '<span class="uf'+(rcls?" "+rcls:"")+'">'+inner+bigBc+'</span>'+
         '<span class="cnt"><span class="g">'+r.built+'</span>'+
-        (ARMY_DEAD?'<span class="sl">/</span><span class="r">'+r.lost+'</span>':'')+smallBc+'</span></div>';
+        (showD?'<span class="sl">/</span><span class="r">'+r.lost+'</span>':'')+smallBc+'</span></div>';
     });
     html+="</span></div></div>";
   }
@@ -3039,8 +3069,73 @@ if(iconScaleEl)iconScaleEl.oninput=function(){ICON_SCALE=(+this.value)/100;drawF
 /* collapsible panels: click a panel's header to collapse/expand it */
 document.querySelectorAll(".panel").forEach(function(p){
   var h=p.querySelector("h2");
-  if(h)h.onclick=function(){p.classList.toggle("collapsed");drawFrame();};
+  if(h)h.onclick=function(ev){
+    /* the close button is part of the header but must not collapse */
+    if(ev&&ev.target&&ev.target.closest&&ev.target.closest(".panel-x"))return;
+    p.classList.toggle("collapsed");drawFrame();
+  };
 });
+
+/* closable panels + the map-stats window: every header gains an X that
+   hides the whole section; the dropdown in the page head lists the
+   closed ones (marked) and re-opens them on pick */
+var PANEL_TARGETS=[];
+function syncPanelMenu(){
+  var menu=document.getElementById("panelMenu");if(!menu)return;
+  menu.innerHTML='<option value="">reopen panel…</option>'+
+    PANEL_TARGETS.map(function(t,i){
+      var closed=t.el.classList?t.el.classList.contains("panel-closed"):false;
+      return '<option value="'+i+'">'+(closed?"[closed] ":"")+t.label+'</option>';
+    }).join("");
+  menu.value="";
+}
+(function(){
+  document.querySelectorAll(".panel").forEach(function(p){
+    var h=p.querySelector("h2");if(!h)return;
+    /* the label is read BEFORE the button joins the header text */
+    PANEL_TARGETS.push({el:p,label:h.textContent.trim()});
+    var btn=document.createElement("button");
+    btn.className="panel-x";btn.title="close this panel (reopen it from the page head)";
+    btn.innerHTML="&#10005;";
+    btn.onclick=function(e){e.stopPropagation();p.classList.add("panel-closed");syncPanelMenu();};
+    h.appendChild(btn);
+  });
+  var cw=document.getElementById("cmpWrap");
+  if(cw)PANEL_TARGETS.push({el:cw,label:"Map statistics",isWin:true});
+  var cx=document.getElementById("cmpX");
+  if(cx&&cw)cx.onclick=function(e){e.stopPropagation();cw.classList.add("panel-closed");syncPanelMenu();};
+  var menu=document.getElementById("panelMenu");
+  if(menu)menu.onchange=function(){
+    var i=menu.value;if(i==="")return;
+    var tg=PANEL_TARGETS[+i];if(!tg)return;
+    tg.el.classList.remove("panel-closed");
+    syncPanelMenu();
+    drawFrame();
+  };
+  syncPanelMenu();
+})();
+/* the map-stats window drags by its body: grab anywhere, it clamps to
+   the stage; the X button is exempt */
+(function(){
+  var w=document.getElementById("cmpWrap");if(!w)return;
+  var drag=null;
+  w.addEventListener("pointerdown",function(e){
+    if(e.target&&e.target.closest&&e.target.closest("#cmpX"))return;
+    drag=[e.clientX,e.clientY,w.offsetLeft,w.offsetTop];
+    w.classList.add("dragging");
+  });
+  window.addEventListener("pointermove",function(e){
+    if(!drag)return;
+    var st=w.parentElement;
+    var nx=drag[2]+e.clientX-drag[0],ny=drag[3]+e.clientY-drag[1];
+    if(st){
+      nx=Math.max(0,Math.min(nx,st.clientWidth-w.offsetWidth));
+      ny=Math.max(0,Math.min(ny,st.clientHeight-w.offsetHeight));
+    }
+    w.style.left=nx+"px";w.style.top=ny+"px";
+  });
+  window.addEventListener("pointerup",function(){if(drag){drag=null;w.classList.remove("dragging");}});
+})();
 
 /* the gear menu: click to open/close; clicking anywhere else on the page
    closes it too */
@@ -3058,19 +3153,20 @@ if(cfgBtn&&cfgMenu){
    joins the tracker, rendered exactly like an army-tab block (bar +
    tiles + hover card). X clears every tracked player. The body scrolls
    vertically past its cap so a full FFA stays usable */
-var PT_SET={},PT_PICK=false,PT_COMPACT=false;
+var PT_SET={},PT_PICK=false,PT_COMPACT=false,PT_DEAD=false;
 function renderPTrack(model,tm){
   var body=document.getElementById("ptBody");if(!body||!model)return;
   var keys=Object.keys(PT_SET).map(Number).sort(function(a,b){return a-b;});
-  var sig=keys.join(",")+":"+(PT_COMPACT?1:0)+":"+Math.floor(tm*2)+":"+model.units.length;
+  var sig=keys.join(",")+":"+(PT_COMPACT?1:0)+(PT_DEAD?1:0)+":"+Math.floor(tm*2)+":"+model.units.length;
   if(body._sig===sig)return;body._sig=sig;
   if(!keys.length){body.innerHTML="";return;}
-  body.innerHTML=keys.map(function(k){return armyBlkHtml(model,k,tm,PT_COMPACT)||"";}).join("");
+  body.innerHTML=keys.map(function(k){return armyBlkHtml(model,k,tm,PT_COMPACT,PT_DEAD)||"";}).join("");
   armyLabelPass(body);
 }
 (function(){
   var pick=document.getElementById("ptPick"),clr=document.getElementById("ptClear"),
-      cmp=document.getElementById("ptCompact"),body=document.getElementById("ptBody");
+      cmp=document.getElementById("ptCompact"),dead=document.getElementById("ptDead"),
+      body=document.getElementById("ptBody");
   /* tracker buttons never bubble: an outside-click currently closes the
      gear menu, and managing the tracker should not dismiss the settings */
   if(pick)pick.onclick=function(e){
@@ -3091,6 +3187,13 @@ function renderPTrack(model,tm){
     e.stopPropagation();
     PT_COMPACT=!PT_COMPACT;
     cmp.classList.toggle("on",PT_COMPACT);
+    if(body)body._sig=null;
+    drawFrame();
+  };
+  if(dead)dead.onclick=function(e){
+    e.stopPropagation();
+    PT_DEAD=!PT_DEAD;
+    dead.classList.toggle("on",PT_DEAD);
     if(body)body._sig=null;
     drawFrame();
   };
