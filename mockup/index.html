@@ -37,13 +37,16 @@
   .panel.collapsed h2::after{content:"▸"}
   .panel.collapsed > *:not(h2){display:none}
   .panel h2{margin:0;padding:9px 14px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line)}
-  /* closable panels: the X sits right in the header (the collapse
-     chevron keeps its float); a closed panel is gone entirely until
-     re-opened from the page-head dropdown */
+  /* closable panels: the X is a quiet square chip at rest that only
+     wakes on hover (a muted red, the palette's "loss" accent); the
+     collapse chevron keeps its float beside it */
   .panel.panel-closed{display:none}
-  .panel-x{float:right;background:none;border:none;color:#6b767d;font-size:11px;
-    cursor:pointer;padding:0 4px;margin-top:1px;border-radius:3px;line-height:1}
-  .panel-x:hover{color:#fff;background:#283033}
+  .panel-x{float:right;width:18px;height:18px;margin:0 6px 0 0;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+    background:transparent;border:1px solid transparent;border-radius:4px;
+    color:#5f6a72;font-size:10px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  .panel-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
   .panel .bd{padding:12px 14px}
   table.meta{border-collapse:collapse;width:100%;font-size:13px}
   table.meta td{padding:4px 8px;border-bottom:1px solid #30373b}
@@ -70,16 +73,25 @@
   .cmp-wrap{position:absolute;left:12px;top:44px;z-index:5;width:230px;cursor:grab}
   .cmp-wrap.dragging{cursor:grabbing}
   .cmp-wrap.panel-closed{display:none}
-  .cmp-x{position:absolute;top:-1px;right:-1px;z-index:2;background:rgba(20,24,26,.9);
-    border:1px solid #30373b;border-radius:4px;color:#6b767d;font-size:10px;
-    width:16px;height:16px;line-height:1;cursor:pointer;padding:0}
-  .cmp-x:hover{color:#fff}
+  /* the window's own close rides the top-right CORNER (outside the
+     rows, so it never collides with a row's X) as a bordered chip -
+     it floats over the map, so it needs definition at rest */
+  .cmp-x{position:absolute;top:-8px;right:-8px;z-index:2;width:16px;height:16px;
+    display:inline-flex;align-items:center;justify-content:center;padding:0;
+    background:#1a1f22;border:1px solid #30373b;border-radius:4px;
+    color:#8a959c;font-size:9px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  .cmp-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
   #cmpHud{display:flex;flex-direction:column;gap:8px}
   #cmpHud .cmp-row{position:relative;background:rgba(13,17,20,.72);border:1px solid #30373b;border-radius:5px;padding:6px 20px 6px 8px}
-  /* per-row hide button (restored from the page-head dropdown) */
-  #cmpHud .cmp-row-x{position:absolute;top:3px;right:3px;background:none;border:none;
-    color:#4a545b;font-size:9px;cursor:pointer;padding:1px 3px;line-height:1;border-radius:3px}
-  #cmpHud .cmp-row-x:hover{color:#fff;background:#283033}
+  /* per-row hide button (restored from the page-head dropdown): same
+     quiet chip language as the panel X, scaled to the row */
+  #cmpHud .cmp-row-x{position:absolute;top:4px;right:4px;width:13px;height:13px;
+    display:inline-flex;align-items:center;justify-content:center;padding:0;
+    background:transparent;border:1px solid transparent;border-radius:3px;
+    color:#5f6a72;font-size:8px;line-height:1;cursor:pointer;
+    transition:color .15s,background .15s,border-color .15s}
+  #cmpHud .cmp-row-x:hover{color:#ff8d85;background:#2c1e22;border-color:#7a3b45}
   #cmpHud .cmp-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c4ccd1;margin-bottom:4px}
   #cmpHud .cmp-top .cmp-tot{font-weight:700;color:#fff}
   /* per-side values ride the label line in their own side colour */
