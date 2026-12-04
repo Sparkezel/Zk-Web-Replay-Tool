@@ -192,6 +192,16 @@
   .pt-btn.on{background:#263135;color:#fff;border-color:#4d9663}
   .pt-body{max-height:280px;overflow-y:auto;padding:2px 6px 6px}
   .pt-body:empty{display:none}
+  /* tracker tiles are ~half the army tab's: the panel is an overlay, it
+     must never eat the map */
+  #ptBody .uarm{margin:1px 4px 2px 0}
+  #ptBody .uarm img{width:22px;height:17.5px}
+  #ptBody .uarm-n{width:22px;height:17.5px;line-height:17.5px;font-size:8px}
+  #ptBody .uarm .cnt{font-size:10px;line-height:12px}
+  #ptBody .uf{padding:1px}
+  #ptBody .bc-big{inset:0.5px}
+  /* compact mode: radar icons instead of unit pics, square and smaller */
+  #ptBody .uarm.cmp img{width:18px;height:18px}
   .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
@@ -313,7 +323,10 @@
           <div id="ptWrap" class="pt-wrap">
             <div class="pt-head">
               <button id="ptPick" class="pt-btn" title="pick players: click, then tap any of their units on the map">&#8982;&#65038; pick player</button>
-              <button id="ptClear" class="pt-btn" title="clear tracked players">&#10005;</button>
+              <span style="display:flex;gap:6px">
+                <button id="ptCompact" class="pt-btn" title="compact: radar icons instead of unit pics">compact</button>
+                <button id="ptClear" class="pt-btn" title="clear tracked players">&#10005;</button>
+              </span>
             </div>
             <div class="pt-body" id="ptBody"></div>
           </div>
@@ -2553,7 +2566,7 @@ function armyHeadHtml(model,teams){
 }
 /* ONE player's block (bar + tiles); renderArmy pairs the sides'
     i-th players into the same grid row */
-function armyBlkHtml(model,team,tm){
+function armyBlkHtml(model,team,tm,compact){
   var html="";
   {
     var rows=ZkrReplay.armyAt(model,team,tm);
@@ -2618,12 +2631,16 @@ function armyBlkHtml(model,team,tm){
     var armyLineDone=false;
     rows.forEach(function(r){
       if(!armyLineDone&&armyTileRank(r)===5){armyLineDone=true;html+='<span class="p-brk"></span>';}
-      var pic=ZkrReplay.unitPicFor(r.def);
+      var pic=compact?null:ZkrReplay.unitPicFor(r.def);
       var psrc=pic&&pic.src?pic.src:"";
       var fsrc="";
       if(r.icon){var im=ZkrReplay.iconFor(r.icon);if(im&&im.src)fsrc=im.src;}
       var inner;
-      if(psrc&&psrc!==fsrc){
+      if(compact){
+        /* compact mode: the radar icon IS the tile - denser rows for
+           tracking many players at once */
+        inner=fsrc?'<img src="'+fsrc+'" alt="">':'<span class="uarm-n">'+esc(r.name)+'</span>';
+      }else if(psrc&&psrc!==fsrc){
         inner='<img src="'+psrc+'" alt="" data-fb="'+fsrc+'"'+
           ' onerror="var f=this.getAttribute(\'data-fb\');if(f){this.removeAttribute(\'data-fb\');this.src=f;}">';
       }else if(psrc){
@@ -2650,7 +2667,7 @@ function armyBlkHtml(model,team,tm){
         else bigBc='<i class="bc-big" title="first under construction" style="background:conic-gradient(rgba(255,255,255,.55) '+deg+'deg,rgba(38,48,58,.18) 0deg)"></i>';
       }
       /* dead-only type (visible with the toggle on): greyed pic */
-      var deadCls=r.built===0&&r.nb===0?" uarm-dead":"";
+      var deadCls=(r.built===0&&r.nb===0?" uarm-dead":"")+(compact?" cmp":"");
       html+='<div class="uarm'+deadCls+'" data-vc="'+vc+'" data-nm="'+esc(r.name)+'" data-def="'+esc(r.def)+'"'+
         (ch?' data-cs="'+ch.c+'" data-hp="'+ch.h+'"':'')+
         ' data-cl="'+clab+'" data-b="'+r.built+'" data-l="'+r.lost+'">'+
@@ -3020,29 +3037,40 @@ if(cfgBtn&&cfgMenu){
    joins the tracker, rendered exactly like an army-tab block (bar +
    tiles + hover card). X clears every tracked player. The body scrolls
    vertically past its cap so a full FFA stays usable */
-var PT_SET={},PT_PICK=false;
+var PT_SET={},PT_PICK=false,PT_COMPACT=false;
 function renderPTrack(model,tm){
   var body=document.getElementById("ptBody");if(!body||!model)return;
   var keys=Object.keys(PT_SET).map(Number).sort(function(a,b){return a-b;});
-  var sig=keys.join(",")+":"+Math.floor(tm*2)+":"+model.units.length;
+  var sig=keys.join(",")+":"+(PT_COMPACT?1:0)+":"+Math.floor(tm*2)+":"+model.units.length;
   if(body._sig===sig)return;body._sig=sig;
   if(!keys.length){body.innerHTML="";return;}
-  body.innerHTML=keys.map(function(k){return armyBlkHtml(model,k,tm)||"";}).join("");
+  body.innerHTML=keys.map(function(k){return armyBlkHtml(model,k,tm,PT_COMPACT)||"";}).join("");
   armyLabelPass(body);
 }
 (function(){
   var pick=document.getElementById("ptPick"),clr=document.getElementById("ptClear"),
-      body=document.getElementById("ptBody");
-  if(pick)pick.onclick=function(){
+      cmp=document.getElementById("ptCompact"),body=document.getElementById("ptBody");
+  /* tracker buttons never bubble: an outside-click currently closes the
+     gear menu, and managing the tracker should not dismiss the settings */
+  if(pick)pick.onclick=function(e){
+    e.stopPropagation();
     PT_PICK=!PT_PICK;
     pick.classList.toggle("on",PT_PICK);
     cv.style.cursor=PT_PICK?"crosshair":"";
   };
-  if(clr)clr.onclick=function(){
+  if(clr)clr.onclick=function(e){
+    e.stopPropagation();
     PT_SET={};PT_PICK=false;
     if(pick){pick.classList.remove("on");}
     cv.style.cursor="";
     if(body){body.innerHTML="";body._sig=null;}
+    drawFrame();
+  };
+  if(cmp)cmp.onclick=function(e){
+    e.stopPropagation();
+    PT_COMPACT=!PT_COMPACT;
+    cmp.classList.toggle("on",PT_COMPACT);
+    if(body)body._sig=null;
     drawFrame();
   };
   /* the hover card is delegated here too - tracked blocks behave like

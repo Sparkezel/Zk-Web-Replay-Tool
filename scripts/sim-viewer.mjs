@@ -290,8 +290,16 @@ try {
   globalThis.PT_SET = { 0: 1 };
   if (typeof globalThis.renderPTrack === "function") {
     globalThis.renderPTrack(globalThis.MODEL, 600);
+    let ptHtml = String(byIdReal("ptBody").innerHTML || "");
+    const pics = (ptHtml.match(/<img /g) || []).length;
+    globalThis.PT_COMPACT = true;
+    globalThis.renderPTrack(globalThis.MODEL, 600);
+    ptHtml = String(byIdReal("ptBody").innerHTML || "");
+    const cmpTiles = (ptHtml.match(/class="uarm cmp/g) || []).length;
+    globalThis.PT_COMPACT = false;
     console.log("tracker probes: blocks=" +
-      (String(byIdReal("ptBody").innerHTML || "").match(/class="army-blk/g) || []).length);
+      (ptHtml.match(/class="army-blk/g) || []).length +
+      " pics=" + pics + " compactTiles=" + cmpTiles);
   } else {
     console.error("ARMY PROBE FAILED: renderPTrack missing");
     process.exit(8);
