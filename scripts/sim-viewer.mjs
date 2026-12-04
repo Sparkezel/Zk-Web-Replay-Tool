@@ -214,7 +214,8 @@ try {
   if (timelineEl.oninput) timelineEl.oninput.call(timelineEl, { target: { value: 600 } });
   const ucRows = String(byIdReal("unitCounts").innerHTML || "").match(/data-units="(\d+)"/g) || [];
   console.log("mid-game t=600s unit rows:", ucRows.length, ucRows.join(","), "| frame=", byIdReal("frameInfo").textContent, " clock:", byIdReal("clock").textContent,
-    "| team table rows:", String(byIdReal("teamRows").innerHTML || "").match(/<tr/g)?.length ?? 0);
+    "| team table rows:", String(byIdReal("teamRows").innerHTML || "").match(/<tr/g)?.length ?? 0,
+    "| cursors drawn:", globalThis.CURSOR_N ?? 0);
 } catch (e) {
   console.error("MID-GAME SEEK THREW:", e.stack ?? e);
   process.exit(5);

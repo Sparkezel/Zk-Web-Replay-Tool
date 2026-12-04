@@ -304,6 +304,7 @@
             <label class="chip"><input type="checkbox" id="hpv1"> healthv1 (rings)</label>
             <label class="chip"><input type="checkbox" id="hpv2" checked> healthv2 (colour)</label>
             <label class="chip"><input type="checkbox" id="targets" checked> conflict arrows</label>
+            <label class="chip"><input type="checkbox" id="cursors"> player cursors</label>
             <label class="chip cfg-slide"><input type="range" id="iconScale" min="50" max="220" step="10" value="100"> icon size</label>
             <!-- our invented award categories (handyman / powerhouse /
                  attrition ace / executioner + the FW-adopted subsidization
@@ -1492,6 +1493,72 @@ function draw(model,tm){profSeg("backdrop");
       cx.closePath();cx.fill();
     }
     cx.lineWidth=1;
+  }
+
+  /* player cursors: the demo never records real mouse positions (they
+     never leave the player's client), but every command target IS a
+     meaningful click. Synthesize each team's cursor from the engagement
+     rows (attack clicks land on the victim's position) plus econ build
+     placements; the marker glides from the previous click and fades when
+     the player goes quiet */
+  if(document.getElementById("cursors").checked){
+    window.CURSOR_N=0; /* harness probe: cursors drawn this frame */
+    if(!model._cursorPts){
+      var byTeam={};
+      var addPt=function(team,t,p){if(p&&(byTeam[team]=byTeam[team]||[]).length<4000)byTeam[team].push({t:t,x:p.x,y:p.y});};
+      for(var ceid in model.engagements){
+        var cau=model.unitById[ceid];
+        if(!cau||cau.team===model.gaiaTeam)continue;
+        (model.engagements[ceid]||[]).forEach(function(row){
+          var cvu=model.unitById[row.v];
+          if(!cvu||!cvu.posAt)return;
+          addPt(cau.team,row.t,cvu.posAt(row.t));
+        });
+      }
+      model.units.forEach(function(u){
+        if(u.team===model.gaiaTeam||!/^(staticmex|energy)/.test(u.def||""))return;
+        if(!u.posAt)return;
+        addPt(u.team,u.born!==undefined?u.born:0,u.posAt(u.born!==undefined?u.born:0));
+      });
+      for(var ct in byTeam)byTeam[ct].sort(function(a,b){return a.t-b.t});
+      model._cursorPts=byTeam;
+    }
+    var CUR_GLIDE=0.7, CUR_STALE=9;
+    for(var cteam in model._cursorPts){
+      var pts=model._cursorPts[cteam];
+      if(pts.length<2)continue;
+      var lo=0,hi=pts.length;
+      while(lo<hi){var mid=(lo+hi)>>1;if(pts[mid].t<=tm)lo=mid+1;else hi=mid;}
+      var idx=lo-1;
+      if(idx<1)continue;
+      var cur=pts[idx],prev=pts[idx-1];
+      var age=tm-cur.t;
+      if(age>CUR_STALE)continue;
+      window.CURSOR_N++;
+      var prog=Math.min(1,age/CUR_GLIDE);
+      var cxp=prev.x+(cur.x-prev.x)*prog, cyp=prev.y+(cur.y-prev.y)*prog;
+      var alpha=age>CUR_STALE-3?(CUR_STALE-age)/3:1;
+      var col=teamColor(cteam);
+      cx.save();
+      cx.translate(cxp*W,cyp*H);
+      cx.scale(DPR,DPR);
+      /* OS-pointer silhouette */
+      cx.beginPath();
+      cx.moveTo(0,0);cx.lineTo(0,15.5);cx.lineTo(4.2,11.6);
+      cx.lineTo(7.2,17.8);cx.lineTo(9.7,16.6);cx.lineTo(6.8,10.6);
+      cx.lineTo(11.8,10.6);cx.closePath();
+      cx.fillStyle="rgba("+col+","+(.88*alpha)+")";
+      cx.strokeStyle="rgba(10,12,14,"+(.7*alpha)+")";
+      cx.lineWidth=1;
+      cx.fill();cx.stroke();
+      /* the click itself: a short ring at the exact target */
+      if(age<CUR_GLIDE){
+        cx.beginPath();cx.arc(cur.x*W-cxp*W,cur.y*H-cyp*H,3.5,0,7);
+        cx.strokeStyle="rgba("+col+","+(.5*(1-age/CUR_GLIDE))+")";
+        cx.stroke();
+      }
+      cx.restore();
+    }
   }
 
   profSeg("units");
