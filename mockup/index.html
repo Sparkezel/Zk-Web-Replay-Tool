@@ -70,7 +70,11 @@
      0's side, red = the other (same colours as the startbox fill) */
   /* the stats window: drag by its body, X in the corner closes it; the
      bars carry 10% tick markers over the segments */
-  .cmp-wrap{position:absolute;left:12px;top:44px;z-index:5;width:230px;cursor:grab}
+  .cmp-wrap{position:absolute;left:12px;top:44px;z-index:5;width:230px;cursor:grab;
+    /* a drag surface must not select its own text (the map canvas got the
+       same two guards when it became draggable) and a touch drag moves
+       the window, not the page */
+    user-select:none;-webkit-user-select:none;touch-action:none}
   .cmp-wrap.dragging{cursor:grabbing}
   .cmp-wrap.panel-closed{display:none}
   /* the window's own close rides the top-right CORNER (outside the
