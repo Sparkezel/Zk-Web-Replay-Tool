@@ -175,9 +175,10 @@ test("model: awards compute from eco/dmg/awds/deaths with ZK's qualification bar
   assert.deepEqual([byKey.executioner.team, byKey.executioner.message], [1, "Value destroyed: 3,600"]);
   // subsidization strategy (FW): tap assist metal 800 > mean damage 500
   assert.deepEqual([byKey.assistant.team, byKey.assistant.message], [1, "800 metal used for assisting allies"]);
-  // economic powerhouse (FW): overdrive income 8/s from t=15 to t=105
-  // integrates to 720 metal > mean damage bar 500
-  assert.deepEqual([byKey.economist.team, byKey.economist.message], [1, "720 metal overdriven"]);
+  // economic powerhouse: AVERAGE power - cumulative energyProduced (12,200
+  // over 105 s) / game length = 116/s for team 1, well over the 10/s floor;
+  // team 0's 3,000/105 = 29/s loses
+  assert.deepEqual([byKey.economist.team, byKey.economist.message], [1, "Average power: 116/s"]);
   // missile marauder (FW): tap missile damage 2000 clears FW's 1000 floor
   assert.deepEqual([byKey.missile.team, byKey.missile.message], [1, "Damaged value: 2,000"]);
   // attrition ace (FW): value-killed/value-lost as a percentage - team 1

@@ -2802,23 +2802,24 @@
       }
     }
     {
-      /* economic powerhouse (FW's economist): cumulative metal gained via
-         overdrive - integrates the widget's per-15s overdrive income
-         stream exactly like FW's endgame_graphs accumulates the rate.
-         FW's bar: mean raw damage of the other teams */
-      const odCum = (team) => {
+      /* economic powerhouse: highest AVERAGE power - the engine's own
+         cumulative energyProduced (the eco graph's series, per TEAM, so
+         per player in one-player teams and never the allyteam-pooled OD
+         param) divided by the game length. Reclaimed energy contaminates
+         it slightly, but generator output dwarfs reclaim in practice.
+         Floor of 10/s average keeps trivial games from awarding it */
+      const avgPower = (team) => {
         const s = ecoSeriesByTeam[team];
-        const pts = s ? s.series.metalOverdrive : null;
-        if (!pts || pts.length === 0) return 0;
-        let sum = 0;
-        for (let i = 1; i < pts.length; i++) sum += pts[i][1] * (pts[i][0] - pts[i - 1][0]);
-        return sum;
+        const pts = s ? s.series.energyProduced : null;
+        if (!pts || pts.length < 2) return 0;
+        const dur = pts[pts.length - 1][0] - pts[0][0];
+        return dur > 0 ? Math.max(0, pts[pts.length - 1][1]) / dur : 0;
       };
-      const w = maxTeamOf(odCum);
-      if (w && w[1] > meanRawExcept(w[0])) {
+      const w = maxTeamOf(avgPower);
+      if (w && w[1] >= 10) {
         awards.push({ team: w[0], key: "economist", name: "Economic Powerhouse",
-          message: fmtA(w[1]) + " metal overdriven",
-          top: topTeamsOf(odCum, (t) => fmtA(odCum(t))) });
+          message: "Average power: " + fmtA(w[1]) + "/s",
+          top: topTeamsOf(avgPower, (t) => fmtA(avgPower(t)) + "/s") });
       }
     }
     {
