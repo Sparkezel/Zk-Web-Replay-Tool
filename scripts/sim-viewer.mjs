@@ -318,7 +318,9 @@ try {
     }
     console.log("tracker probes: blocks=" +
       (ptHtml.match(/class="army-blk/g) || []).length +
-      " pics=" + pics + " compactTiles=" + cmpTiles);
+      " pics=" + pics + " compactTiles=" + cmpTiles +
+      " wide(800px)=", byIdReal("ptBody").classList.contains("pt-wide"),
+      "grip=", /id="ptGrip"/.test(html));
   } else {
     console.error("ARMY PROBE FAILED: renderPTrack missing");
     process.exit(8);

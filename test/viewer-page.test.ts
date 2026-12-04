@@ -139,7 +139,25 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
     getContext: () => makeCx(state),
     style: {} as Record<string, string>,
     onclick: null, oninput: null, onchange: null,
-    classList: { add() {}, remove() {}, contains: () => false },
+    /* toggle(cls, force) with the DOM's return value - the page's button
+       and wide-layout class toggles call it (stub must match the DOM);
+       the Set is captured in a closure, not `this` (arrow functions in
+       the object literal would rebind to the enclosing element) */
+    ...(() => {
+      const s = new Set<string>();
+      return {
+        classList: {
+          add(c: string) { s.add(c); },
+          remove(c: string) { s.delete(c); },
+          contains: (c: string) => s.has(c),
+          toggle(cls: string, force?: boolean) {
+            const want = force === undefined ? !s.has(cls) : !!force;
+            if (want) s.add(cls); else s.delete(cls);
+            return want;
+          },
+        },
+      };
+    })(),
     children: [] as unknown[],
     querySelector: () => makeEl("q"),
     querySelectorAll: () => [] as unknown[],

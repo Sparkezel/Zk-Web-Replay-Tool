@@ -219,18 +219,35 @@
   .uarm-dead img{filter:grayscale(1) brightness(.55)}
   /* the mobile army starts its own line inside the tiles flexbox */
   .p-icons .p-brk{flex-basis:100%;height:0}
-  /* the player tracker: bottom right of the map window, above the canvas */
+  /* the player tracker: bottom right of the map window, above the
+     canvas; a flex column so a resized height flexes the body; drag
+     by the head, resize by the corner grip */
   .pt-wrap{position:absolute;right:12px;bottom:12px;z-index:7;width:280px;max-width:44%;
     background:rgba(13,17,19,.93);border:1px solid var(--line);border-radius:6px;
-    box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:auto}
+    box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:auto;
+    display:flex;flex-direction:column;min-width:280px;min-height:0}
   .pt-head{display:flex;justify-content:space-between;align-items:center;gap:6px;
-    padding:4px 6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+    padding:4px 6px;border-bottom:1px solid var(--line);flex-wrap:wrap;
+    cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+  /* the resize grip: bottom-right corner, diagonal hatch; a drag
+     surface too, so it carries the same select/touch guards */
+  .pt-grip{position:absolute;right:1px;bottom:1px;width:15px;height:15px;cursor:nwse-resize;
+    user-select:none;-webkit-user-select:none;touch-action:none;border-bottom-right-radius:6px;
+    background:linear-gradient(135deg,transparent 0 45%,#3a444a 45% 55%,transparent 55% 65%,
+      #3a444a 65% 75%,transparent 75% 85%,#3a444a 85% 95%,transparent 95% 100%)}
   .pt-btn{background:#1a1f22;border:1px solid var(--line);color:#c4ccd1;border-radius:4px;
     font-size:11px;padding:2px 8px;cursor:pointer;white-space:nowrap}
   .pt-btn:hover{color:#fff}
   .pt-btn.on{background:#263135;color:#fff;border-color:#4d9663}
-  .pt-body{max-height:280px;overflow-y:auto;padding:2px 6px 6px}
+  .pt-body{max-height:280px;overflow-y:auto;overflow-x:hidden;padding:2px 6px 6px;
+    display:flex;flex-direction:column;gap:4px}
   .pt-body:empty{display:none}
+  /* a resized height replaces the 280px body cap and flexes to fill */
+  .pt-wrap.pt-sized .pt-body{max-height:none;flex:1 1 auto}
+  /* wide tracker (past 1.5x of the 1080p default 280px = 420px): the
+     tracked players flow in two vertical columns */
+  #ptBody.pt-wide{flex-direction:row;flex-wrap:wrap;align-items:flex-start}
+  #ptBody.pt-wide .army-blk{width:calc(50% - 3px);flex:none}
   /* tracker tiles are ~half the army tab's: the panel is an overlay, it
      must never eat the map */
   #ptBody .uarm{margin:1px 4px 2px 0}
@@ -376,6 +393,8 @@
               </span>
             </div>
             <div class="pt-body" id="ptBody"></div>
+            <!-- the resize grip: bottom-right corner, diagonal hatch -->
+            <i class="pt-grip" id="ptGrip"></i>
           </div>
           <div id="cfgMenu" class="cfg-menu open">
             <label class="chip"><input type="checkbox" id="wrecks" checked> wrecks</label>
@@ -3208,8 +3227,18 @@ if(cfgBtn&&cfgMenu){
    tiles + hover card). X clears every tracked player. The body scrolls
    vertically past its cap so a full FFA stays usable */
 var PT_SET={},PT_PICK=false,PT_COMPACT=false,PT_DEAD=false;
+/* wide layout: past 1.5x of the 1080p default width (280px -> 420px)
+   the tracked players flow in two vertical columns; runs every frame
+   (one classList toggle, no rebuild) so live resizes and window
+   resizes both track */
+function ptSyncWide(){
+  var w=document.getElementById("ptWrap"),b=document.getElementById("ptBody");
+  if(!w||!b)return;
+  b.classList.toggle("pt-wide",w.clientWidth>420);
+}
 function renderPTrack(model,tm){
   var body=document.getElementById("ptBody");if(!body||!model)return;
+  ptSyncWide();
   var keys=Object.keys(PT_SET).map(Number).sort(function(a,b){return a-b;});
   var sig=keys.join(",")+":"+(PT_COMPACT?1:0)+(PT_DEAD?1:0)+":"+Math.floor(tm*2)+":"+model.units.length;
   if(body._sig===sig)return;body._sig=sig;
@@ -3266,6 +3295,52 @@ function renderPTrack(model,tm){
     });
     body.addEventListener("mouseleave",function(){body._wt=null;wikiTipHide();});
   }
+})();
+
+/* the tracker moves and resizes: drag the head to reposition (the
+   buttons are exempt), drag the corner grip to size; the wrap is a
+   flex column, so a sized height flexes the body and lifts its 280px
+   cap (.pt-sized). Both drag surfaces clamp inside the stage */
+(function(){
+  var w=document.getElementById("ptWrap");if(!w)return;
+  var drag=null,rs=null;
+  w.addEventListener("pointerdown",function(e){
+    var t=e.target;
+    /* reposition: the HEAD is the drag bar, its buttons are not */
+    if(t&&t.closest&&t.closest(".pt-head")&&!(t.closest&&t.closest(".pt-btn"))){
+      e.preventDefault();
+      /* first move flips the bottom/right anchoring to top/left */
+      w.style.left=w.offsetLeft+"px";w.style.top=w.offsetTop+"px";
+      w.style.right="auto";w.style.bottom="auto";
+      drag=[e.clientX,e.clientY,w.offsetLeft,w.offsetTop];
+      return;
+    }
+    /* resize: the corner grip */
+    if(t&&t.closest&&t.closest(".pt-grip")){
+      e.preventDefault();
+      rs=[e.clientX,e.clientY,w.offsetWidth,w.offsetHeight];
+    }
+  });
+  window.addEventListener("pointermove",function(e){
+    var st=w.parentElement;
+    if(drag){
+      var nx=drag[2]+e.clientX-drag[0],ny=drag[3]+e.clientY-drag[1];
+      if(st){
+        nx=Math.max(0,Math.min(nx,st.clientWidth-w.offsetWidth));
+        ny=Math.max(0,Math.min(ny,st.clientHeight-w.offsetHeight));
+      }
+      w.style.left=nx+"px";w.style.top=ny+"px";
+    }else if(rs){
+      var nw=Math.max(280,rs[2]+e.clientX-rs[0]);
+      var nh=Math.max(90,rs[3]+e.clientY-rs[1]);
+      w.style.width=nw+"px";
+      w.style.height=nh+"px";
+      w.style.maxWidth="none"; /* the 44% cap would fight an explicit width */
+      w.classList.add("pt-sized");
+      ptSyncWide();
+    }
+  });
+  window.addEventListener("pointerup",function(){drag=null;rs=null;});
 })();
 
 /* dead-units toggle: invalidates both army surfaces on switch */
