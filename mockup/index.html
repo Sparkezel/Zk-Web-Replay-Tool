@@ -80,6 +80,10 @@
   /* the stats window: drag by its body, X in the corner closes it; the
      bars carry 10% tick markers over the segments */
   .cmp-wrap{position:absolute;left:12px;top:44px;z-index:5;width:230px;cursor:grab;
+    /* one low-opacity plate behind the whole window (topbar + rows) so
+       the bars read as connected when rows close and the box shrinks;
+       the rows keep their own stronger panels on top of it */
+    background:rgba(13,17,20,.2);border-radius:6px;
     /* a drag surface must not select its own text (the map canvas got the
        same two guards when it became draggable) and a touch drag moves
        the window, not the page */
