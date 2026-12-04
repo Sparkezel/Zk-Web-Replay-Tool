@@ -31,6 +31,7 @@ import datetime
 import gzip
 import re
 import struct
+import sys
 from collections import defaultdict
 
 DEMOFILE_MAGIC = b"spring demofile"
@@ -302,11 +303,39 @@ def format_records(header, players, names, chat):
     return lines
 
 
+EPILOG = r"""loading replays:
+  - drag & drop a .sdfz file onto scripts\sdfz_chat.bat in Explorer (works
+    even without a Python file association); the console stays open and the
+    chat log is written next to the replay as <name>-chat.txt
+  - or drag & drop the replay onto scripts\sdfz_chat.py directly if .py
+    files are associated with Python on your machine
+  - or from a terminal: python scripts\sdfz_chat.py "C:\path\to\replay.sdfz"
+    (quote paths with spaces); output lands next to the replay by default
+"""
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Extract chat from a Zero-K .sdfz replay")
-    ap.add_argument("replay", help="path to a .sdfz (gzip) or .sdf replay file")
+    ap = argparse.ArgumentParser(
+        description="Extract chat from a Zero-K .sdfz replay",
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        add_help=False,  # -h/-help/--help added below with action="help"
+    )
+    ap.add_argument("replay", nargs="?", help="path to a .sdfz (gzip) or .sdf replay file")
     ap.add_argument("-o", "--out", help="output text file (default: <replay>-chat.txt)")
+    ap.add_argument("-h", "-help", "--help", action="help",
+                    help="show this help message and exit")
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:  # no arguments at all -> help instead of a usage error
+        ap.print_help()
+        _pause_if_interactive()
+        return 0
+
     args = ap.parse_args(argv)
+    if args.replay is None:
+        ap.print_help()
+        return 0
 
     with open(args.replay, "rb") as fh:
         raw = fh.read()
@@ -331,6 +360,16 @@ def main(argv=None):
         for line in records:
             fh.write(line + "\n")
     print(f"wrote {len(records)} chat lines to {out_path}")
+    _pause_if_interactive()
+
+
+def _pause_if_interactive():
+    """Keep the console window open after a Windows drag & drop run."""
+    if sys.platform == "win32" and sys.stdout is not None and sys.stdout.isatty():
+        try:
+            input("\nPress Enter to close...")
+        except EOFError:
+            pass
 
 
 if __name__ == "__main__":
