@@ -2073,6 +2073,24 @@ function draw(model,tm){profSeg("backdrop");
     if(ap){
       var sx=lastFit.ox+VIEW.px+ap.x*lastFit.fw*VIEW.z;
       var sy=lastFit.oy+VIEW.py+ap.y*lastFit.fh*VIEW.z;
+      /* ---- selection highlight on the map: a solid white ring hugging
+         the icon (scaled by the game's own icon size, the comm-level
+         growth and the icon-size slider), with a dashed ring in the
+         OWNER's colour outside it - readable over any terrain, screen-
+         space sized like the game's own selection circle ---- */
+      var icMult=(ZkrReplay.iconSize(SEL.icon)||2)/2;
+      var lvSel=SEL.commLevel?Math.min(2,1+0.2*SEL.commLevel):1;
+      var hr=Math.max(13,icMult*lvSel*11)*DPR*ICON_SCALE;
+      cx.lineWidth=1.5*DPR;
+      cx.strokeStyle="rgba(255,255,255,.9)";
+      cx.beginPath();cx.arc(sx,sy,hr,0,7);cx.stroke();
+      var tcSel=teamColorStr(ZkrReplay.teamAt(SEL,tm));
+      if(tcSel){
+        cx.setLineDash([3*DPR,3*DPR]);
+        cx.strokeStyle="rgba("+tcSel+",.85)";
+        cx.beginPath();cx.arc(sx,sy,hr+4.5*DPR,0,7);cx.stroke();
+        cx.setLineDash([]);
+      }
       var bw=210*DPR,bh=88*DPR;
       var bx=Math.min(sx+14,Wc-bw-8),by=Math.max(8,Math.min(sy-bh/2,Hc-bh-8));
       cx.fillStyle="rgba(0,0,0,.65)";
@@ -2865,8 +2883,12 @@ function wikiTipHide(){var t=wikiTipEl||(wikiTipEl=document.getElementById("wiki
 function wikiTipShow(node,ev){
   var t=wikiTipEl||(wikiTipEl=document.getElementById("wikiTip"));
   if(!t)return;
-  var im=node.querySelector("img");
-  var pic=im?im.getAttribute("src"):"";
+  /* the card always shows the unit PIC even when the tile itself renders
+     its radar icon (the tracker's compact mode); the pic resolves from
+     the def, falling back to whatever the tile carries */
+  var up=ZkrReplay.unitPicFor(node.getAttribute("data-def")||"");
+  var pic=(up&&up.src)?up.src:"";
+  if(!pic){var im=node.querySelector("img");pic=im?im.getAttribute("src"):"";}
   var nm=node.getAttribute("data-nm")||node.getAttribute("data-def")||"unit";
   var def=node.getAttribute("data-def")||"";
   var cs=node.getAttribute("data-cs"),hp=node.getAttribute("data-hp");

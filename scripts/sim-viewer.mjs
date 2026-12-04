@@ -392,6 +392,24 @@ try {
   process.exit(10);
 }
 
+// selection highlight: select a real live unit and draw - the ring code
+// path must run without canvas guard errors (a dead selection exercises
+// the death-anchor branch too)
+try {
+  const model = globalThis.MODEL;
+  const alive = (model.units || []).find((u) => u.track && u.track.n && (u.died === undefined || u.died < 0));
+  const dead = (model.units || []).find((u) => u.died > 0 && u.track && u.track.n);
+  const before = cxErrors.length;
+  if (alive) { globalThis.SEL = alive; globalThis.drawFrame(); }
+  if (dead) { globalThis.SEL = dead; globalThis.drawFrame(); }
+  globalThis.SEL = null; globalThis.drawFrame();
+  console.log("sel probes: alive=" + !!alive + " dead=" + !!dead +
+    " guardErrors=" + (cxErrors.length - before));
+} catch (e) {
+  console.error("SEL PROBE THREW:", e.stack ?? e);
+  process.exit(11);
+}
+
 // ZKR_PROFILE=1: rank the page's own PROF segments over a burst of frames at
 // the current position - PROF.agg holds the last >=700 ms profiling window,
 // which is exactly the hotspot list we want for the perf pass
