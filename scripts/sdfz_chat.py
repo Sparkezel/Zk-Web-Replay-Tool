@@ -15,14 +15,19 @@ Parses the Spring demo format (rts/System/LoadSave/demofile.h, DEMOFILE_VERSION 
 
 Chat destination byte (dest):
     254 = all chat        252 = team/ally chat     253 = spectator chat
-    255 = lobby relay (autohost)          dest < 252 = whisper to player `dest`
+    255 = lobby relay (autohost)          dest < 252 (and != 0) = whisper
 
 The demo recorder records lobby-relay (dest 255) messages once per receiving
 client (~17-20 near-identical copies a few seconds apart, `from` = receiving
 slot); those copies are collapsed. Genuine repeats are kept.
 
+Outputs:
+    <replay>-chat.txt   full log: [wallclock UTC | game time] [kind] sender: text
+    chatlog.txt         (--chatlog) only chat, polls and votes; lobby relays out
+    chatlog-clean.txt   (--clean) cleaned-up chatlog: game time + name + text
+
 Usage:
-    python scripts/sdfz_chat.py <replay.sdfz|.sdf> [-o out.txt]
+    python scripts/sdfz_chat.py <replay.sdfz|.sdf> [-o out.txt] [--chatlog] [--clean]
 
 Only Python 3.8+ stdlib is used.
 """
@@ -161,8 +166,9 @@ def parse_roster(sections):
 
 # ---------------------------------------------------------------- stream ----
 def extract(raw):
-    """Parse a (possibly gzipped) .sdfz demo. Returns (header, players, names,
-    chat) where chat is a list of (modGameTime, from, dest, text)."""
+    """Parse a (possibly gzipped) .sdfz demo. Returns (header, map_name,
+    players, names, chat) where chat is a list of (modGameTime, from, dest,
+    text)."""
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     header = parse_header(raw)
@@ -220,7 +226,7 @@ def classify(dest, from_num, text, players, names):
         return "team", sender, None
     if dest == TO_SPECTATORS:
         return "spec", sender, None
-    if dest < TO_ALLIES:  # whisper to player number `dest`
+    if 0 < dest < TO_ALLIES:  # whisper to player number `dest`
         target = names.get(dest) or players.get(dest, {}).get("name") or f"player {dest}"
         return "whisper", sender, target
     return f"chat({dest})", sender, None
@@ -245,6 +251,35 @@ def dedupe(chat):
     return out
 
 
+def collect_records(header, players, names, chat):
+    """Classify + dedupe chat into structured records:
+    (mgt, kind, sender, target, ally, text) tuples, lobby nick resolved."""
+    records = []
+    for mgt, from_num, dest, text in dedupe(chat):
+        kind, sender, target = classify(dest, from_num, text, players, names)
+
+        # votes: player casts (`!vote n`, `!y`, `!n`), autohost polls announce
+        if kind in ("all", "team", "spec") and re.match(r"^!(vote\b|[yn]\b)", text.strip()):
+            kind = "vote"
+        elif kind == "all" and sender == "Autohost":
+            if text.startswith("Poll:"):
+                kind = "vote-ended" if "[END:" in text else "vote-in-progress"
+            elif "vote" in text.lower():
+                kind = "vote"
+            elif text.startswith("SPRINGIE:"):
+                kind = "lobby"
+
+        ally = ally_label(players, from_num)
+        if kind == "lobby" or (sender == "Autohost" and kind in ("all", "team", "spec")):
+            # autohost relays of lobby chatter carry `<nick>text`; the raw
+            # sender slot varies across the per-receiver copies
+            m = re.match(r"^<(.+?)>(.*)$", text, re.S)
+            if m:
+                kind, sender, target, text = "lobby", m.group(1), None, m.group(2)
+        records.append((mgt, kind, sender, target, ally, text))
+    return records
+
+
 def ally_label(players, num):
     info = players.get(num)
     if not info:
@@ -262,45 +297,42 @@ def stamp(header, mgt):
     return f"{wall:%Y-%m-%d %H:%M:%S} UTC | {game:%H:%M:%S}"
 
 
-def format_records(header, players, names, chat):
+def game_time_s(mgt):
+    game = datetime.datetime(2000, 1, 1) + datetime.timedelta(seconds=mgt)
+    return f"{game:%H:%M:%S}"
+
+
+def chatlog_records(records):
+    """Chat, polls and votes only (no lobby relays)."""
+    return [r for r in records if r[1] != "lobby"]
+
+
+def render_full(header, records):
+    """Full log: [wallclock UTC | game time] [kind] sender (ally N): text"""
     lines = []
-    for mgt, from_num, dest, text in dedupe(chat):
-        kind, sender, target = classify(dest, from_num, text, players, names)
-
-        # votes: player casts (`!vote n`, `!y`, `!n`), autohost polls announce
-        if kind in ("all", "team", "spec") and re.match(r"^!(vote\b|[yn]\b)", text.strip()):
-            kind = "vote"
-        elif kind == "all" and sender == "Autohost":
-            if text.startswith("Poll:"):
-                kind = "vote-ended" if "[END:" in text else "vote-in-progress"
-            elif "vote" in text.lower():
-                kind = "vote"
-            elif text.startswith("SPRINGIE:"):
-                kind = "lobby"
-
+    for mgt, kind, sender, target, ally, text in records:
         stamp_s = stamp(header, mgt)
-        if kind == "lobby":
-            # `<nick>text` lines are lobby chatter relayed by the autohost;
-            # the raw sender slot varies across the per-receiver copies
-            m = re.match(r"^<(.+?)>(.*)$", text, re.S)
-            if m:
-                lines.append(f"[{stamp_s}] [lobby] {m.group(1)}: {m.group(2)}")
-            else:
-                lines.append(f"[{stamp_s}] [lobby] Autohost: {text}")
-            continue
-        ally = ally_label(players, from_num)
         label = f"{sender} ({ally})" if ally else sender
         if kind == "whisper":
             lines.append(f"[{stamp_s}] [whisper -> {target}] {label}: {text}")
-        elif sender == "Autohost" and kind in ("all", "team", "spec"):
-            # autohost relays of lobby chatter carry `<nick>text`
-            m = re.match(r"^<(.+?)>(.*)$", text, re.S)
-            if m:
-                lines.append(f"[{stamp_s}] [lobby] {m.group(1)}: {m.group(2)}")
-            else:
-                lines.append(f"[{stamp_s}] [{kind}] Autohost: {text}")
         else:
             lines.append(f"[{stamp_s}] [{kind}] {label}: {text}")
+    return lines
+
+
+def render_clean(records):
+    """Cleaned-up log: game time only, no wallclock, no ally tags, lobby out:
+        [00:01:23] Name: text            (chat)
+        [00:01:23] Name -> Bob: psst     (whisper)
+        [00:01:23] [vote] Name: !vote 1
+        [00:01:23] [poll] Autohost: Poll: ..."""
+    tag = {"vote": "[vote] ", "vote-in-progress": "[poll] ", "vote-ended": "[poll ended] "}
+    lines = []
+    for mgt, kind, sender, target, ally, text in chatlog_records(records):
+        who = f"{sender} -> {target}" if kind == "whisper" else sender
+        tag_s = {"vote": "[vote] ", "vote-in-progress": "[poll] ",
+                 "vote-ended": "[poll ended] "}.get(kind, "")
+        lines.append(f"[{game_time_s(mgt)}] {tag_s}{who}: {text}")
     return lines
 
 
@@ -328,6 +360,10 @@ def main(argv=None):
                     help="also write a chatlog.txt (default name; next to the output) "
                          "containing only chat, polls and votes — lobby/autohost "
                          "relay lines are excluded")
+    ap.add_argument("--clean", nargs="?", const="chatlog-clean.txt", default=None, metavar="PATH",
+                    help="also write a cleaned-up chatlog (default chatlog-clean.txt; "
+                         "next to the output): game time only, compact `Name: text` "
+                         "lines, no wallclock/ally annotations, lobby excluded")
     ap.add_argument("-h", "-help", "--help", action="help",
                     help="show this help message and exit")
     if argv is None:
@@ -348,50 +384,56 @@ def main(argv=None):
         raw = gzip.decompress(raw)
 
     header, map_name, players, names, chat = extract(raw)
-    records = format_records(header, players, names, chat)
+    records = collect_records(header, players, names, chat)
+    formatted = render_full(header, records)
 
     out_path = args.out or re.sub(r"\.(sdfz|sdf)$", "", args.replay, flags=re.I) + "-chat.txt"
-    chatlog_path = None
-    if args.chatlog:
-        if os.path.dirname(args.chatlog):  # explicit path used as-is
-            chatlog_path = args.chatlog
-        else:  # bare "chatlog.txt" lands next to the main output
-            chatlog_path = os.path.join(os.path.dirname(os.path.abspath(out_path)), args.chatlog)
-    with open(out_path, "w", encoding="utf-8") as fh:
-        wall = datetime.datetime.fromtimestamp(header.unixTime, datetime.timezone.utc)
-        fh.write(f"Chat log — {args.replay}\n")
-        fh.write(f"Map: {map_name or '?'}  |  engine: {header.versionString}"
-                 f"  |  players: {header.numPlayers} slots\n")
-        fh.write(f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: "
-                 f"{max(header.gameTime, getattr(header, 'lastModGameTime', 0)):.0f}s\n")
-        fh.write("Format: [wallclock UTC | game time] [kind] sender (ally N): text\n")
-        fh.write("Kinds: all, team, spec, whisper, lobby (autohost relay), "
-                 "vote, vote-in-progress, vote-ended\n")
-        fh.write("=" * 78 + "\n")
-        for line in records:
-            fh.write(line + "\n")
-    if args.chatlog:
-        chat_only = [l for l in records if "[lobby]" not in l]
-        with open(chatlog_path, "w", encoding="utf-8") as fh:
-            wall = datetime.datetime.fromtimestamp(header.unixTime, datetime.timezone.utc)
-            fh.write(f"Chat log (chat, polls and votes only) — {args.replay}\n")
-            fh.write(f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: "
-                     f"{max(header.gameTime, getattr(header, 'lastModGameTime', 0)):.0f}s\n")
-            fh.write("=" * 78 + "\n")
-            for line in chat_only:
+
+    def resolve(extra):
+        if os.path.dirname(extra):  # explicit path used as-is
+            return extra
+        return os.path.join(os.path.dirname(os.path.abspath(out_path)), extra)
+
+    def write_log(path, header_lines, lines):
+        with open(path, "w", encoding="utf-8") as fh:
+            for hl in header_lines:
+                fh.write(hl + "\n")
+            for line in lines:
                 fh.write(line + "\n")
-        print(f"wrote {len(chat_only)} chat/poll/vote lines to {chatlog_path}")
+
+    wall = datetime.datetime.fromtimestamp(header.unixTime, datetime.timezone.utc)
+    duration = f"{max(header.gameTime, getattr(header, 'lastModGameTime', 0)):.0f}s"
+    full_header = [
+        f"Chat log — {args.replay}",
+        f"Map: {map_name or '?'}  |  engine: {header.versionString}"
+        f"  |  players: {header.numPlayers} slots",
+        f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: {duration}",
+        "Format: [wallclock UTC | game time] [kind] sender (ally N): text",
+        "Kinds: all, team, spec, whisper, lobby (autohost relay), "
+        "vote, vote-in-progress, vote-ended",
+        "=" * 78,
+    ]
+    write_log(out_path, full_header, formatted)
     print(f"wrote {len(records)} chat lines to {out_path}")
+
+    if args.chatlog:
+        chat_only = chatlog_records(records)
+        write_log(resolve(args.chatlog), [
+            f"Chat log (chat, polls and votes only) — {args.replay}",
+            f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: {duration}",
+            "=" * 78,
+        ], render_full(header, chat_only))
+        print(f"wrote {len(chat_only)} chat/poll/vote lines to {chatlog_path}")
+
+    if args.clean:
+        cleaned = chatlog_records(records)
+        write_log(resolve(args.clean), [
+            f"Chat log (cleaned) — {args.replay}",
+            "=" * 78,
+        ], render_clean(cleaned))
+        print(f"wrote {len(cleaned)} cleaned chat lines to {resolve(args.clean)}")
+
     _pause_if_interactive()
-
-
-def _pause_if_interactive():
-    """Keep the console window open after a Windows drag & drop run."""
-    if sys.platform == "win32" and sys.stdout is not None and sys.stdout.isatty():
-        try:
-            input("\nPress Enter to close...")
-        except EOFError:
-            pass
 
 
 if __name__ == "__main__":
