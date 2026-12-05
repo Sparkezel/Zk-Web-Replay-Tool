@@ -1,8 +1,8 @@
-Chat log — /tmp/2543270.sdfz
+Chat log — battle-2543270.sdfz
 Map: Banana Republic v1.0.1  |  engine: 2026.07.04  |  players: 20 slots
 Game start (UTC): 2026-11-22 03:54:37  |  duration: 677s
 Format: [wallclock UTC | game time] [kind] sender (ally N): text
-Kinds: all, team, spec, whisper, lobby (autohost relay), vote, vote-in-progress, vote-ended
+Kinds: all, team, spec, whisper, lobby (autohost relay), vote, vote-in-progress, vote-ended, ping (map point)
 ==============================================================================
 [2026-11-22 03:54:46 UTC | 00:00:09] [team] SnuggleBass (ally 0): I choose: Greg!
 [2026-11-22 03:54:52 UTC | 00:00:15] [lobby] Autohost: SPRINGIE:READY:SnuggleBass
@@ -35,6 +35,7 @@ Kinds: all, team, spec, whisper, lobby (autohost relay), vote, vote-in-progress,
 [2026-11-22 03:56:43 UTC | 00:02:06] [team] Sub2Pew (ally 0): hung
 [2026-11-22 03:56:45 UTC | 00:02:08] [team] Sub2Pew (ally 0): pls no jump
 [2026-11-22 03:56:46 UTC | 00:02:09] [team] hungdonkey (ally 0): ?
+[2026-11-22 03:56:47 UTC | 00:02:10] [ping] Helwor (ally 1): point at (6075, 4663) "for the same cost you can make much better wind here"
 [2026-11-22 03:56:50 UTC | 00:02:13] [team] Aquanim (ally 1): I choose: Dreamweaver!
 [2026-11-22 03:56:53 UTC | 00:02:16] [team] Sub2Pew (ally 0): its very hard to play
 [2026-11-22 03:56:58 UTC | 00:02:21] [team] hungdonkey (ally 0): ouch
@@ -55,16 +56,21 @@ Kinds: all, team, spec, whisper, lobby (autohost relay), vote, vote-in-progress,
 [2026-11-22 03:57:10 UTC | 00:02:33] [lobby] Autohost: SPRINGIE:facplop,factoryplane,0,1,Aquanim,END_PLOP
 [2026-11-22 03:57:20 UTC | 00:02:43] [team] Helwor (ally 1): qcouting
 [2026-11-22 03:57:24 UTC | 00:02:47] [team] Sub2Pew (ally 0): nvm
+[2026-11-22 03:57:35 UTC | 00:02:58] [ping] teentitansgohomee (spec): point at (6026, 4430) "lob"
 [2026-11-22 03:57:48 UTC | 00:03:11] [team] Fateful_Sword (ally 1): ah shit
+[2026-11-22 03:57:52 UTC | 00:03:15] [ping] teentitansgohomee (spec): point at (1694, 3342) "sub5"
 [2026-11-22 03:57:53 UTC | 00:03:16] [team] Fateful_Sword (ally 1): sub to pew isnt jumps
+[2026-11-22 03:58:05 UTC | 00:03:28] [ping] teentitansgohomee (spec): point at (272, 4541) "nuclear BOMB"
 [2026-11-22 03:58:08 UTC | 00:03:31] [team] XNTWASD (ally 1): enemy
 [2026-11-22 03:58:10 UTC | 00:03:33] [team] XNTWASD (ally 1): air
 [2026-11-22 03:58:42 UTC | 00:04:05] [team] Aquanim (ally 1): dont overbuild aa i dont think he will make much
+[2026-11-22 03:59:20 UTC | 00:04:43] [ping] teentitansgohomee (spec): point at (5021, 3826) "ur not muffa put the fencer down man!"
 [2026-11-22 03:59:25 UTC | 00:04:48] [team] Sub2Pew (ally 0): 'they have good air we dont
 [2026-11-22 04:00:26 UTC | 00:05:49] [team] Sub2Pew (ally 0): PLS AIR
 [2026-11-22 04:00:27 UTC | 00:05:50] [team] Sub2Pew (ally 0): AA
 [2026-11-22 04:00:28 UTC | 00:05:51] [team] Sub2Pew (ally 0): ON ME
 [2026-11-22 04:00:28 UTC | 00:05:51] [team] Sub2Pew (ally 0): FFS
+[2026-11-22 04:00:52 UTC | 00:06:15] [ping] XNTWASD (ally 1): point at (4656, 2882)
 [2026-11-22 04:00:53 UTC | 00:06:16] [team] Sub2Pew (ally 0): HELP!
 [2026-11-22 04:01:12 UTC | 00:06:35] [team] Sub2Pew (ally 0): WHERE IS AIR
 [2026-11-22 04:01:14 UTC | 00:06:37] [team] Sub2Pew (ally 0): !kick snuggle
@@ -95,7 +101,12 @@ Kinds: all, team, spec, whisper, lobby (autohost relay), vote, vote-in-progress,
 [2026-11-22 04:02:20 UTC | 00:07:43] [lobby] Autohost: SPRINGIE:facplop,factorygunship,4,0,SnuggleBass,END_PLOP
 [2026-11-22 04:02:20 UTC | 00:07:43] [lobby] Autohost: SPRINGIE:facplop,factoryveh,7,0,Sub2Pew,END_PLOP
 [2026-11-22 04:02:20 UTC | 00:07:43] [lobby] Autohost: SPRINGIE:facplop,factoryplane,0,1,Aquanim,END_PLOP
+[2026-11-22 04:02:27 UTC | 00:07:50] [ping] Fateful_Sword (ally 1): point at (3632, 4093) "help!~"
 [2026-11-22 04:03:11 UTC | 00:08:34] [team] XNTWASD (ally 1):  I gave 3 units to Helwor.
+[2026-11-22 04:04:20 UTC | 00:09:43] [ping] Fenomen (ally 0): point at (3117, 1014)
+[2026-11-22 04:04:33 UTC | 00:09:56] [ping] Polk091 (spec): point at (1849, 853) "too late"
+[2026-11-22 04:04:38 UTC | 00:10:01] [ping] ninse (spec): point at (2682, 1114) "brutal"
+[2026-11-22 04:04:50 UTC | 00:10:13] [ping] Polk091 (spec): point at (2812, 1082) "attrition machine died"
 [2026-11-22 04:04:55 UTC | 00:10:18] [team] Sub2Pew (ally 0): omg
 [2026-11-22 04:04:56 UTC | 00:10:19] [team] Sub2Pew (ally 0): air
 [2026-11-22 04:05:02 UTC | 00:10:25] [team] Sub2Pew (ally 0): fukcing trtoll

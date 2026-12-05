@@ -12,6 +12,12 @@ Parses the Spring demo format (rts/System/LoadSave/demofile.h, DEMOFILE_VERSION 
   chunks; one chunk holds one raw network message. Chat messages are type 7:
   [type u8][size u8][from u8][dest u8][text \0]; player names arrive as type 6:
   [type][size][playerNum u8][name \0].
+- map pings are NETMSG_MAPDRAW point markers: upstream Spring sends them as
+  type 31 ([31][size u8][from u8][action u8][x i16][z i16][label \0], action
+  0 = point / 1 = erase / 2 = line); Zero-K engine builds renumber the message
+  to 32 and widen the coordinates to 32 bit:
+  [32][size u8][from u8][action u8][x i32][z i32][0x00][label \0].
+  Point pings are exported with kind "ping" (lines/erases are drawing noise).
 
 Chat destination byte (dest):
     254 = all chat        252 = team/ally chat     253 = spectator chat
@@ -44,6 +50,11 @@ DEMOFILE_MAGIC = b"spring demofile"
 DEMOFILE_HEADER_SIZE = 352
 MSG_CHAT = 7
 MSG_PLAYERNAME = 6
+MSG_MAPDRAW = 31            # upstream Spring engine
+MSG_MAPDRAW_ZK = 32         # Zero-K engine fork: renumbered + 32-bit coords
+MAPDRAW_POINT = 0
+MAPDRAW_ERASE = 1
+MAPDRAW_LINE = 2
 
 TO_ALLIES = 252
 TO_SPECTATORS = 253
@@ -165,6 +176,34 @@ def parse_roster(sections):
 
 
 # ---------------------------------------------------------------- stream ----
+def parse_mapdraw(data):
+    """Decode one NETMSG_MAPDRAW payload. Zero-K engine builds renumbered the
+    message to 32 and widened its coordinates to 32 bit; upstream Spring uses
+    id 31 with 16-bit coordinates. Both are handled here.
+
+    Returns (from_player, x, z, label) for POINT messages, else None
+    (line/erase strokes are drawing, not announcements).
+
+    Layouts (messageSize byte = total length, incl. id):
+        upstream (31): [31][size u8][from u8][action u8][x i16][z i16][label \0]
+        zero-k   (32): [32][size u8][from u8][action u8][x i32][z i32][0][label \0]
+    action: 0 = point, 1 = erase, 2 = line (line carries 4 coords, no label;
+    the ZK fork adds one reserved 0x00 byte after the coords of points/lines).
+    """
+    if len(data) < 6:
+        return None
+    action = data[3]
+    wide = data[0] == MSG_MAPDRAW_ZK
+    if action != MAPDRAW_POINT:
+        return None  # erase/line: not chat-relevant
+    x, z = struct.unpack_from("<ii" if wide else "<hh", data, 4)
+    start = 13 if wide else 8  # reserved 0x00 byte sits before the label
+    if len(data) <= start:
+        return None
+    label = data[start:].split(b"\0")[0].decode("utf-8", "replace")
+    return data[2], x, z, label
+
+
 def extract(raw):
     """Parse a (possibly gzipped) .sdfz demo. Returns (header, map_name,
     players, names, chat) where chat is a list of (modGameTime, from, dest,
@@ -191,6 +230,7 @@ def extract(raw):
 
     names = {}
     chat = []
+    pings = []
     last_mgt = 0.0
     pos = header.headerSize + header.scriptSize
     end = min(pos + max(header.demoStreamSize, 0), len(raw))
@@ -208,8 +248,13 @@ def extract(raw):
         elif msg_type == MSG_CHAT and len(data) >= 4:
             text = data[4:].split(b"\0")[0].decode("utf-8", "replace")
             chat.append((mod_game_time, data[2], data[3], text))
+        elif msg_type in (MSG_MAPDRAW, MSG_MAPDRAW_ZK):
+            ping = parse_mapdraw(data)
+            if ping:
+                from_num, x, z, label = ping
+                pings.append((mod_game_time, from_num, x, z, label))
     header.lastModGameTime = last_mgt
-    return header, map_name, players, names, chat
+    return header, map_name, players, names, chat, pings
 
 
 # ------------------------------------------------------------- chat model ---
@@ -251,10 +296,18 @@ def dedupe(chat):
     return out
 
 
-def collect_records(header, players, names, chat):
+def collect_records(header, players, names, chat, pings):
     """Classify + dedupe chat into structured records:
-    (mgt, kind, sender, target, ally, text) tuples, lobby nick resolved."""
+    (mgt, kind, sender, target, ally, text) tuples, lobby nick resolved.
+    Map ping points arrive as their own kind; the merged list is chronological."""
     records = []
+    for mgt, from_num, x, z, label in pings:
+        info = players.get(from_num) or {}
+        sender = names.get(from_num) or info.get("name") or f"player {from_num}"
+        text = f"point at ({x}, {z})"
+        if label:
+            text += f' "{label}"'
+        records.append((mgt, "ping", sender, None, ally_label(players, from_num), text))
     for mgt, from_num, dest, text in dedupe(chat):
         kind, sender, target = classify(dest, from_num, text, players, names)
 
@@ -276,7 +329,10 @@ def collect_records(header, players, names, chat):
             m = re.match(r"^<(.+?)>(.*)$", text, re.S)
             if m:
                 kind, sender, target, text = "lobby", m.group(1), None, m.group(2)
+        if kind == "lobby" or sender == "Autohost":
+            ally = None  # the receiver's ally team says nothing about a relay
         records.append((mgt, kind, sender, target, ally, text))
+    records.sort(key=lambda r: r[0])  # merge chat + pings chronologically
     return records
 
 
@@ -326,7 +382,8 @@ def render_clean(records):
         [00:01:23] Name -> Bob: psst     (whisper)
         [00:01:23] [vote] Name: !vote 1
         [00:01:23] [poll] Autohost: Poll: ..."""
-    tag = {"vote": "[vote] ", "vote-in-progress": "[poll] ", "vote-ended": "[poll ended] "}
+    tag = {"vote": "[vote] ", "vote-in-progress": "[poll] ", "vote-ended": "[poll ended] ",
+           "ping": "[ping] "}
     lines = []
     for mgt, kind, sender, target, ally, text in chatlog_records(records):
         who = f"{sender} -> {target}" if kind == "whisper" else sender
@@ -398,8 +455,8 @@ def main(argv=None):
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
 
-    header, map_name, players, names, chat = extract(raw)
-    records = collect_records(header, players, names, chat)
+    header, map_name, players, names, chat, pings = extract(raw)
+    records = collect_records(header, players, names, chat, pings)
     formatted = render_full(header, records)
 
     out_path = args.out or re.sub(r"\.(sdfz|sdf)$", "", args.replay, flags=re.I) + "-chat.txt"
@@ -427,7 +484,7 @@ def main(argv=None):
         f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: {duration}",
         "Format: [wallclock UTC | game time] [kind] sender (ally N): text",
         "Kinds: all, team, spec, whisper, lobby (autohost relay), "
-        "vote, vote-in-progress, vote-ended",
+        "vote, vote-in-progress, vote-ended, ping (map point)",
         "=" * 78,
     ]
     write_log(out_path, full_header, formatted)
