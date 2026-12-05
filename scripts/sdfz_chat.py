@@ -340,11 +340,26 @@ EPILOG = r"""loading replays:
   - drag & drop a .sdfz file onto scripts\sdfz_chat.bat in Explorer (works
     even without a Python file association); the console stays open and the
     chat log is written next to the replay as <name>-chat.txt
+  - drag & drop onto scripts\sdfz_chat_split.bat to get BOTH logs at once,
+    each in its own folder next to the replay:
+      full\<name>-chat.txt        big log (every line, lobby relays included)
+      stripped\<name>-chatlog.txt small log (chat, polls and votes only)
   - or drag & drop the replay onto scripts\sdfz_chat.py directly if .py
     files are associated with Python on your machine
   - or from a terminal: python scripts\sdfz_chat.py "C:\path\to\replay.sdfz"
     (quote paths with spaces); output lands next to the replay by default
 """
+
+
+def _pause_if_interactive():
+    # When launched by double-click or drag & drop on Windows the console
+    # window closes as soon as the script exits; keep it open so the output
+    # can be read. No-op for piped/redirected output and on other systems.
+    if os.name == "nt" and sys.stdin is not None and sys.stdin.isatty():
+        try:
+            input("\nPress Enter to close...")
+        except (EOFError, KeyboardInterrupt):
+            pass
 
 
 def main(argv=None):
@@ -395,6 +410,8 @@ def main(argv=None):
         return os.path.join(os.path.dirname(os.path.abspath(out_path)), extra)
 
     def write_log(path, header_lines, lines):
+        # outputs may point into not-yet-existing folders (e.g. full\, stripped\)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             for hl in header_lines:
                 fh.write(hl + "\n")
@@ -418,7 +435,8 @@ def main(argv=None):
 
     if args.chatlog:
         chat_only = chatlog_records(records)
-        write_log(resolve(args.chatlog), [
+        chatlog_path = resolve(args.chatlog)
+        write_log(chatlog_path, [
             f"Chat log (chat, polls and votes only) — {args.replay}",
             f"Game start (UTC): {wall:%Y-%m-%d %H:%M:%S}  |  duration: {duration}",
             "=" * 78,
