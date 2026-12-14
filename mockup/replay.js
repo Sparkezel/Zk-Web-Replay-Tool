@@ -568,8 +568,8 @@
       const defID = dv.getUint16(o, true); o += 2;
       const firstFrame = dv.getUint32(o, true); o += 4;
       const sampleCount = dv.getUint16(o, true); o += 2;
-      const originX = dv.getUint16(o, true) / 65535; o += 2;
-      const originZ = dv.getUint16(o, true) / 65535; o += 2;
+      const originX = dv.getUint16(o, true); o += 2;
+      const originZ = dv.getUint16(o, true); o += 2;
       const n = sampleCount;
       const t = new Float32Array(n), x = new Float32Array(n), y = new Float32Array(n);
       const hp = new Uint8Array(n), bd = new Uint8Array(n), fl = new Uint8Array(n), sh = new Uint8Array(n);
@@ -577,19 +577,21 @@
          "unknown" sentinel, so trackAt reads sh as undefined (0 would
          paint a fully-drained red shield on every pre-v3 shield unit) */
       if (version < 3) sh.fill(255);
+      /* Deltas wrap at 16 bits on jumps over half the map. Recover the
+         quantized coordinate before converting it to a map fraction. */
       let cx = originX, cz = originZ;
       let frame = firstFrame;
       for (let k = 0; k < n; k++) {
-        cx += dv.getInt16(o, true) / 65535; o += 2;
-        cz += dv.getInt16(o, true) / 65535; o += 2;
+        cx = (cx + dv.getInt16(o, true)) & 0xffff; o += 2;
+        cz = (cz + dv.getInt16(o, true)) & 0xffff; o += 2;
         if (version >= 2) {
           frame += dv.getInt16(o, true); o += 2;
         } else {
           frame = firstFrame + k * POS_PROBE_EVERY;
         }
         t[k] = frame / 30;
-        x[k] = cx;
-        y[k] = cz;
+        x[k] = cx / 65535;
+        y[k] = cz / 65535;
         // sample layout: dX, dZ, frameDelta, u8 hp, u8 build, [u8 flags, u8 shield]
         hp[k] = u8[o]; o += 1;
         bd[k] = u8[o]; o += 1;
@@ -636,20 +638,20 @@
       const ownerTeam = dv.getUint16(o, true) - 1; o += 2;
       const startFrame = dv.getUint32(o, true); o += 4;
       const sampleCount = dv.getUint16(o, true); o += 2;
-      const ox = dv.getUint16(o, true) / 65535; o += 2;
+      const ox = dv.getUint16(o, true); o += 2;
       const oy = dv.getUint16(o, true) / 65535; o += 2;
-      const oz = dv.getUint16(o, true) / 65535; o += 2;
+      const oz = dv.getUint16(o, true); o += 2;
       /* columnar, same rationale as decodePos: t seconds, x/z map
          fractions, y the raw height fraction. Row 0 is the origin. */
       const m = sampleCount + 1;
       const t = new Float32Array(m), x = new Float32Array(m), y = new Float32Array(m), z = new Float32Array(m);
       t[0] = startFrame / 30;
-      x[0] = ox; y[0] = oy; z[0] = oz;
+      x[0] = ox / 65535; y[0] = oy; z[0] = oz / 65535;
       let cx = ox, cz = oz;
       let frame = startFrame;
       for (let k = 1; k < m; k++) {
-        cx += dv.getInt16(o, true) / 65535; o += 2;
-        cz += dv.getInt16(o, true) / 65535; o += 2;
+        cx = (cx + dv.getInt16(o, true)) & 0xffff; o += 2;
+        cz = (cz + dv.getInt16(o, true)) & 0xffff; o += 2;
         /* unsigned: the height is a 0..65535 fraction (older writers used
            s16 for the same bytes, so a signed read wrapped every height
            above half the map's z size to a negative value) */
@@ -660,7 +662,7 @@
           frame = startFrame + k * POS_PROBE_EVERY;
         }
         t[k] = frame / 30;
-        x[k] = cx; y[k] = cy; z[k] = cz;
+        x[k] = cx / 65535; y[k] = cy; z[k] = cz / 65535;
       }
       p.paths.push({ proID, weaponDefID, cls, team: ownerTeam, startFrame, samples: { n: m, t, x, y, z } });
       if (frame > p.maxFrame) p.maxFrame = frame;
