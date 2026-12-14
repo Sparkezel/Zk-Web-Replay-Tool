@@ -343,6 +343,22 @@ test("healthv2 shading + wreck markers draw without breaking the loop", async ()
   assert.ok(state.raf.length > 0, "rAF loop still alive");
 });
 
+test("coverage scratch follows the fitted device pixels once on a DPR 3 display", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-coverage-"));
+  const { byId } = await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  g.devicePixelRatio = g.DPR = 3;
+  try {
+    byId("timeline").oninput!({ target: { value: 10 } });
+    assert.equal(g._antiGroups.length, 2);
+    assert.equal(g.antiScratchCv.width, Math.round(g.lastFit.fw));
+    assert.equal(g.antiScratchCv.height, Math.round(g.lastFit.fh));
+  } finally {
+    g.DPR = 1;
+    g.devicePixelRatio = undefined;
+  }
+});
+
 test("#48: same-side antinukes merge into one coverage per ally team, attributed to the top-elo player", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-page-anti-"));
   const artifact = buildArtifact(dir);
