@@ -367,11 +367,63 @@
 
   .footer{color:#5b666d;font-size:11.5px;text-align:center;padding:18px}
   .mock-note{background:#33290f;border:1px solid #6b5618;color:#d9b545;border-radius:4px;padding:6px 12px;font-size:12px;margin-bottom:14px}
+
+  /* ---- view tabs: battle-result viewer vs ZkLib testbed browser ---- */
+  .view-tabs{display:flex;gap:6px;margin-bottom:12px;align-items:center}
+  .view-tab{background:var(--panel);border:1px solid var(--line);color:var(--dim);
+    border-radius:5px;padding:6px 14px;font-size:12.5px;cursor:pointer}
+  .view-tab:hover{color:var(--txt)}
+  .view-tab.active{background:var(--panel2);border-color:var(--accent2);color:var(--accent)}
+  .view-tab small{color:var(--dim);margin-left:5px;font-size:10.5px}
+
+  /* ---- ZkLib testbed browser ---- */
+  .zk-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+    background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:12px}
+  .zk-toolbar input,.zk-toolbar select{background:#1d2225;border:1px solid var(--line);
+    color:var(--txt);border-radius:3px;padding:5px 8px;font-size:12.5px}
+  .zk-toolbar input#zkQ{flex:1;min-width:220px}
+  .zk-toolbar input.zk-num{width:64px}
+  .zk-toolbar .zk-lab{color:var(--dim);font-size:11.5px}
+  .zk-toolbar .zk-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .zk-meta{color:var(--dim);font-size:12px;margin:0 2px 10px}
+  .zk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+  .zk-tile{display:flex;gap:10px;background:var(--panel);border:1px solid var(--line);
+    border-radius:6px;padding:10px;cursor:default}
+  .zk-tile:hover{border-color:#4a555b}
+  .zk-thumb{width:96px;height:96px;object-fit:cover;border-radius:4px;flex:none;
+    background:#0f1314;border:1px solid var(--line)}
+  .zk-tile-body{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+  .zk-lobby{color:#e8ecef;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .zk-mapline{color:var(--accent);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .zk-subline{font-size:11.5px;color:var(--txt)}
+  .zk-subline.dim{color:var(--dim)}
+  .zk-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
+  .zk-mini{background:#232a2f;border:1px solid #3f4a52;border-radius:4px;color:#9aa5ac;
+    font-size:10.5px;padding:2px 8px;cursor:pointer}
+  .zk-mini:hover{color:var(--txt);border-color:#5a676f}
+  .zk-mini:disabled{opacity:.4;cursor:default}
+  .zk-status{font-size:10.5px;padding:2px 8px;border-radius:9px;border:1px solid var(--line);color:var(--dim)}
+  .zk-status.ok{border-color:var(--accent2);color:var(--accent)}
+  .zk-status.run{border-color:#4a7fa8;color:#6db3e8}
+  .zk-status.queue{border-color:#8a7a2e;color:var(--gold)}
+  .zk-status.none{color:#6d777d}
+  .zk-status.dim{color:#5d676d;border-style:dashed}
+  .zk-detail{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px;font-size:12px}
+  .zk-team{padding:1px 0}
+  .zk-team.won{color:var(--accent)}
+  .zk-teamnum{color:var(--dim);font-size:11px}
+  .zk-empty{color:var(--dim);grid-column:1/-1;padding:30px;text-align:center}
+  .zk-hint{color:var(--dim);font-size:11.5px;margin:0 2px 10px}
 </style>
 </head>
 <body>
 
 <div class="wrap">
+  <div class="view-tabs">
+    <button id="tabViewer" class="view-tab active" type="button">Battle result</button>
+    <button id="tabBrowser" class="view-tab" type="button">Replay browser <small>ZkLib testbed</small></button>
+  </div>
+  <div id="viewerView">
   <div class="crumbs">Home › Replays › Battle detail</div>
   <div class="mock-note">⚠ Mockup – layout exploration for the battle-result page. The replay stage renders <code>battle4.zkr</code> (the pre-simulated artifact produced by the resim daemon) when placed next to this page; without it, synthetic preview data is shown.</div>
 
@@ -594,10 +646,47 @@
       </div>
     </div>
   </div>
+  </div><!-- /viewerView -->
+
+  <section id="browserView" style="display:none">
+    <div class="zk-toolbar">
+      <input id="zkQ" type="search" placeholder="room name&hellip;" title="lobby title substring, matched against loaded pages">
+      <input id="zkPlayer" type="search" placeholder="player name&hellip;" title="player or spectator name, checked via per-battle details">
+      <input id="zkMap" type="search" placeholder="map name&hellip;" title="resolved through the ZkLib map catalog (prefix match)">
+      <span class="zk-lab">players</span>
+      <input id="zkMinPlayers" class="zk-num" type="number" min="0" placeholder="min">
+      <input id="zkMaxPlayers" class="zk-num" type="number" min="0" placeholder="max">
+      <input id="zkRating" type="search" list="zkRatings" placeholder="rating&hellip;" title="exact rating category as shown by Zero-K">
+      <datalist id="zkRatings">
+        <option value="Casual"></option>
+        <option value="Matchmaking"></option>
+        <option value="Coop"></option>
+        <option value="FFA"></option>
+        <option value="None"></option>
+      </datalist>
+      <button id="zkSearchBtn" class="btn" type="button">Search</button>
+      <span class="zk-right">
+        <span class="zk-lab" title="our resim daemon; GET/POST /api/replays/{id}/resim">daemon</span>
+        <input id="zkDaemon" type="search" placeholder="http://localhost:8629" style="width:170px">
+        <span class="zk-lab" title="ZkLib API base">api</span>
+        <input id="zkApiBase" type="search" style="width:180px">
+      </span>
+    </div>
+    <p class="zk-meta" id="zkMeta"></p>
+    <p class="zk-hint">ZkLib filters server-side by map, rating and player count only &mdash;
+    room-name matching runs client-side over the loaded pages, player-name search walks
+    battle rosters (details endpoint). Resim state comes from our own daemon; the ZkLib
+    API itself hosts no playback artifacts.</p>
+    <div class="zk-grid" id="zkGrid"></div>
+    <div style="text-align:center;margin:14px 0">
+      <button id="zkMoreBtn" class="btn ghost" type="button" style="display:none">show more</button>
+    </div>
+  </section>
 </div>
 
 <div class="footer">Zero-K battle detail mockup · synthetic replay data · demo source: zero-k.info/replays 2539874</div>
 
+<script src="browser.js"></script>
 <script src="replay.js"></script>
 <script>
 /* ================= page model ================= */
