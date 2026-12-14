@@ -858,8 +858,7 @@ function fxImage(name,rgb){
 }
 function fxReady(img){return !!(img&&img.complete&&img.naturalWidth>0);}
 
-function buildArtifactModel(artifact){
-  var m=ZkrReplay.artifactToModel(artifact);
+function buildArtifactModel(m){
   var R=mulberry(2539874);
   var blobs=[];for(var i=0;i<14;i++){blobs.push({x:R(),y:R(),r:.06+R()*.09,s:.5+R()})}
   var units=m.units.map(function(u){
@@ -1053,7 +1052,7 @@ function buildArtifactModel(artifact){
 var cv=document.getElementById("replay"),cx=cv.getContext("2d");
 /* map backdrop written by the daemon (extracted from the .smf's embedded
    minimap); plain background + blobs while it is unavailable */
-var mapImg=new Image();mapImg.src="battle.map.png";
+var mapImg=new Image();
 /* viewport state: the map is contain-fitted to the panel (true aspect
    ratio - The Hole renders square, never stretched), then zoom/panned
    around that fit. z is the zoom multiplier; px/py the device-px offset
@@ -3870,8 +3869,8 @@ function loadArtifact(url){
   });
 }
 
-function showArtifact(a){
-  var model=buildArtifactModel(a);
+function showArtifact(a,m){
+  var model=buildArtifactModel(m);
   installModel(model);
   /* per-replay page chrome follows the loaded artifact */
   var h1=document.querySelector(".head h1");if(h1)h1.textContent=curReplay.title;
@@ -3939,25 +3938,35 @@ function preloadModelAssets(model,done){
 }
 function loadReplay(idx){
   if(idx<0||idx>=REPLAYS.length)return;
-  curReplay=REPLAYS[idx];
-  var tok=veilShow("Loading "+(curReplay.label||curReplay.art)+"…");
-  mapImg.src=curReplay.art.replace(/\.zkr$/i,"")+".map.png";
-  loadArtifact(curReplay.art).then(function(a){
+  var entry=REPLAYS[idx],nextMap=new Image();
+  var tok=veilShow("Loading "+(entry.label||entry.art)+"…");
+  nextMap.src=entry.art.replace(/\.zkr$/i,"")+".map.png";
+  loadArtifact(entry.art).then(function(a){
+    if(tok!==VEIL_TOK)return;
     var m=ZkrReplay.artifactToModel(a);
+    /* Commit the selection and backdrop together once the replay is ready. */
+    curReplay=entry;
+    mapImg=nextMap;
     if(!m.hasUnits){
       installModel(buildSyntheticModel());
       document.getElementById("simState").textContent=curReplay.art+" has no unit tracks \u2014 resim with the engine for full animation; synthetic preview";
       veilHide(tok);
       return;
     }
-    showArtifact(a);
+    showArtifact(a,m);
     /* the veil lifts when the pics/icons settled: the first frame the
        user sees carries its art (no blank dots) */
-    preloadModelAssets(MODEL,function(){veilHide(tok);});
+    preloadModelAssets(MODEL,function(){
+      if(tok!==VEIL_TOK)return;
+      veilHide(tok);
+      if(!playing)drawFrame();
+    });
   }).catch(function(){
+    if(tok!==VEIL_TOK)return;
     veilHide(tok);
     if(MODEL){
-      document.getElementById("simState").textContent=curReplay.art+" not found \u2014 keep the previous replay, resim to produce it";
+      document.getElementById("replayPick").value=String(REPLAYS.indexOf(curReplay));
+      document.getElementById("simState").textContent=entry.art+" not found \u2014 keep the previous replay, resim to produce it";
       return;
     }
     installModel(buildSyntheticModel());
