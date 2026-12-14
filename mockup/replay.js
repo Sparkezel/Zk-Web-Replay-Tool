@@ -886,6 +886,7 @@
     const deathByUnit = new Map();
     const builderByUnit = new Map();
     const killerByUnit = new Map();
+    const killerTeamByUnit = new Map();
     let winner = null;
     let endFrame = 0;
     let gameOverFrame = -1;
@@ -894,6 +895,7 @@
       else if (r.kind === "death") {
         deathByUnit.set(r.unitID, r.frame);
         killerByUnit.set(r.unitID, r.int1);
+        killerTeamByUnit.set(r.unitID, r.int2);
         endFrame = Math.max(endFrame, r.frame);
       }
       else if (r.kind === "gameover") {
@@ -1699,6 +1701,7 @@
         /* the unit that destroyed this one (-1 = none): lets the stats
            grid credit "value killed" per team */
         killer: killerByUnit.get(u.unitID) ?? -1,
+        killerTeam: killerTeamByUnit.get(u.unitID) ?? -1,
         /* ZK morph victim: no wreck marker under the live morphed unit */
         morph: morphIntoByUnit.has(u.unitID),
         /* silo missile launch (see MISSILE_UNIT_DEFS): staging-corner

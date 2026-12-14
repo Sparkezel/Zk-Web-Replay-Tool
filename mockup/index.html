@@ -871,7 +871,7 @@ function buildArtifactModel(artifact){
       name:u.name,team:u.team,kills:u.kills||0,killsMetal:u.killsMetal||0,
       /* the unit that destroyed this one (-1 = none): the stats grid's
          "value killed" column credits the killer's team from it */
-      killer:u.killer===undefined?-1:u.killer,
+      killer:u.killer===undefined?-1:u.killer,killerTeam:u.killerTeam,
       /* time-aware kill log {t:[], pre:[]}: kills accumulated to the
          current playback moment (binary-searched by the info box) */
       killLog:u.killLog||null,
@@ -958,7 +958,10 @@ function buildArtifactModel(artifact){
         var pr=ZkrReplay.pathAt(p.path,Math.max(p.born,tm-0.5));
         return {x:s.x,y:s.z,prev:{x:pr.x,y:pr.z}}}};});
   var tset={};
-  m.units.forEach(function(u){if(u.team>=0)tset[u.team]=1});
+  m.units.forEach(function(u){
+    if(u.team>=0)tset[u.team]=1;
+    (u.teamLog||[]).forEach(function(row){tset[row[1]]=1;});
+  });
   var teams=Object.keys(tset).map(Number).sort(function(a,b){return a-b});
   if(teams.length===0)teams=[0];
   /* losses per team: sorted death times + prefix sums of (count, value),
@@ -970,7 +973,8 @@ function buildArtifactModel(artifact){
   var lossByTeam={};
   units.forEach(function(u){
     if(u.died>0&&!u.morph&&!u.launched&&!u.drone){
-      var d=lossByTeam[u.t]||(lossByTeam[u.t]={t:[],v:[]});
+      var team=ZkrReplay.teamAt(u,u.died);
+      var d=lossByTeam[team]||(lossByTeam[team]={t:[],v:[]});
       d.t.push(u.died);
       /* invested-at-death value: a killed nanoframe lost its build
          fraction, not the full def cost (the real artifact's 33 cancels
@@ -995,8 +999,11 @@ function buildArtifactModel(artifact){
   units.forEach(function(u){
     if(u.died<=0||u.launched||u.drone)return;
     if(u.killer===undefined||u.killer<0)return;
-    var ku=unitById[u.killer];if(!ku||ku.t===undefined)return;
-    var d=killedByTeam[ku.t]||(killedByTeam[ku.t]={t:[],v:[]});
+    /* EVNT carries the attacker's team at the kill, even if the unit
+       lived too briefly to have a position track. */
+    var team=u.killerTeam>=0?u.killerTeam:ZkrReplay.teamAt(unitById[u.killer],u.died);
+    if(team===undefined||team<0)return;
+    var d=killedByTeam[team]||(killedByTeam[team]={t:[],v:[]});
     d.t.push(u.died);
     d.v.push(u.metalValue>0?u.metalValue*(u.bdEnd===undefined?1:u.bdEnd):0);
   });
@@ -1805,8 +1812,9 @@ function draw(model,tm){profSeg("backdrop");
     /* live stats grid counts every real unit except carrier drones —
        they spawn/die by the dozen and swamp the per-player columns
        (#36); the drones themselves still draw on the map */
-    if(u.t!==undefined&&!u.drone){
-      var st=liveStats[u.t]||(liveStats[u.t]={n:0,combat:0,econ:0,other:0});
+    var ownerTeam=ZkrReplay.teamAt(u,tm);
+    if(ownerTeam!==undefined&&!u.drone){
+      var st=liveStats[ownerTeam]||(liveStats[ownerTeam]={n:0,combat:0,econ:0,other:0});
       st.n++;
       /* value on the field counts what is invested: units still under
          construction contribute their build fraction of full value */
@@ -1833,7 +1841,7 @@ function draw(model,tm){profSeg("backdrop");
     /* captured units take their CURRENT owner's colour: the team timeline
        resolves the unit's team at the drawn instant (no log = spawn team,
        the cheap path) */
-    var col=teamColor(ZkrReplay.teamAt(u,tm));
+    var col=teamColor(ownerTeam);
     if(hpv2On&&pos.hp!==undefined&&!(pos.bd!==undefined&&pos.bd<1)){
       col=ZkrReplay.damageShade(col,pos.hp);
     }

@@ -250,6 +250,29 @@ async function runPage(serveFile: string | null): Promise<{ byId: (id: string) =
   return { byId, state };
 }
 
+test("transfers move live units, losses and kills to their current owners across seeks", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-transfer-"));
+  const snap = pageSnapshot();
+  snap.events.push(
+    { kind: "transfer", frame: 600, unitID: 1, int1: 2, int2: 0, int3: -1 },
+    { kind: "transfer", frame: 900, unitID: 3, int1: 0, int2: 1, int3: -1 },
+  );
+  snap.events.find((e) => e.kind === "death")!.int2 = 2;
+  const file = path.join(dir, "battle4.zkr");
+  writeFileSync(file, buildZkrFromResim(snap, { roster: pageRoster() }));
+  const { byId } = await runPage(file);
+  const g: Record<string, any> = globalThis;
+  for (const tm of [10, 25, 45, 55, 10, 55]) {
+    byId("timeline").oninput!({ target: { value: tm } });
+    const counts = String(byId("unitCounts").innerHTML);
+    assert.ok(counts.includes('data-team="2" data-units="' + (tm < 20 ? 1 : 2) + '"'));
+    assert.equal(g.lossStatsAt(g.MODEL, 0, tm).v, tm < 50 ? 0 : 900);
+    assert.equal(g.lossStatsAt(g.MODEL, 1, tm).n, 0);
+    assert.equal(g.killStatsAt(g.MODEL, 2, tm).v, tm < 50 ? 0 : 900);
+    assert.equal(g.killStatsAt(g.MODEL, 0, tm).v, 0);
+  }
+});
+
 test("page renders a packed artifact: play + seek survive, units are drawn", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-page-"));
   const artifact = buildArtifact(dir);
