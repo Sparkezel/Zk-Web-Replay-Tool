@@ -52,12 +52,16 @@ const newMeta = JSON.parse(Buffer.from(buildMetaSection(demo)).toString("utf8"))
 // These fields come from the widget and the optional test-run cutoff.
 if (oldMeta?.map?.dims) newMeta.map.dims = oldMeta.map.dims;
 if (oldMeta?.gaiaTeam !== undefined) newMeta.gaiaTeam = oldMeta.gaiaTeam;
-if (oldMeta?.gameTime > 0) newMeta.gameTime = Math.min(newMeta.gameTime, oldMeta.gameTime);
+if (oldMeta?.gameTime > 0 && (!(newMeta.gameTime > 0) || oldMeta.gameTime < newMeta.gameTime)) {
+  newMeta.gameTime = oldMeta.gameTime;
+}
 
 // Live stats have income arrays. A demo may have no trailing stats at all.
 const eco = get(SECTION.ECO);
 const teams = eco && JSON.parse(Buffer.from(eco.payload).toString("utf8")).teams;
-const keepEco = teams?.some(t => Array.isArray(t.income) || (!demo.teamStats.size && t.stats?.length));
+// A truncated demo can declare a full history but supply only some rows.
+const keepEco = teams?.some(t =>
+  Array.isArray(t.income) || (t.stats?.length ?? 0) > (demo.teamStats.get(t.team)?.length ?? 0));
 const refreshed = new Set([SECTION.META, SECTION.ROSTER, SECTION.CHAT, SECTION.MAPDRAW,
   SECTION.MACRO, SECTION.ECO, SECTION.PLAYERSTATS]);
 const secs = [

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { buildZkrFromResim, ingestEvent, newSnapshot, parseDemo, readZkr, SECTION } from "../dist/index.js";
+import { buildZkrFromDemo, buildZkrFromResim, ingestEvent, newSnapshot, parseDemo, readZkr, SECTION } from "../dist/index.js";
 
 test("repacking a modern artifact preserves its resim-only data", t => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-repack-"));
@@ -41,4 +41,28 @@ test("repacking a modern artifact preserves its resim-only data", t => {
   assert.deepEqual([meta.gaiaTeam, meta.gameTime], [2, 30]);
   assert.ok(meta.unixTime > 0, "demo fields are still refreshed");
   assert.deepEqual(readFileSync(art + ".bak"), Buffer.from(bytes));
+});
+
+test("a truncated team-stat block cannot erase earlier economy rows", t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-repack-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, "game.sdfz"), art = path.join(dir, "game.zkr");
+  const demo = Buffer.alloc(352 + 8 + 4 + 2 * 80);
+  demo.write("spring demofile");
+  demo.writeInt32LE(5, 16);
+  demo.writeInt32LE(352, 20);
+  demo.writeInt32LE(8, 308); // one empty stream chunk
+  demo.writeInt32LE(60, 312);
+  demo.writeInt32LE(1, 332); // one team
+  demo.writeInt32LE(2, 360); // two team-stat rows
+  writeFileSync(art, buildZkrFromDemo(parseDemo(demo)));
+  demo.writeInt32LE(0, 312); // no usable duration
+  for (const rows of [0, 1]) {
+    writeFileSync(source, gzipSync(demo.subarray(0, 364 + rows * 80)));
+    execFileSync(process.execPath, ["scripts/repack-zkr.mjs", art, source]);
+    const result = readZkr(readFileSync(art));
+    const json = (id: string) => JSON.parse(new TextDecoder().decode(result.find(s => s.id === id)!.payload));
+    assert.equal(json(SECTION.ECO).teams[0].stats.length, 2);
+    assert.equal(json(SECTION.META).gameTime, 60);
+  }
 });
