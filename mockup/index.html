@@ -3869,8 +3869,7 @@ function loadArtifact(url){
   });
 }
 
-function showArtifact(a,m){
-  var model=buildArtifactModel(m);
+function showArtifact(a,model){
   installModel(model);
   /* per-replay page chrome follows the loaded artifact */
   var h1=document.querySelector(".head h1");if(h1)h1.textContent=curReplay.title;
@@ -3944,16 +3943,17 @@ function loadReplay(idx){
   loadArtifact(entry.art).then(function(a){
     if(tok!==VEIL_TOK)return;
     var m=ZkrReplay.artifactToModel(a);
+    var model=m.hasUnits?buildArtifactModel(m):buildSyntheticModel();
     /* Commit the selection and backdrop together once the replay is ready. */
     curReplay=entry;
     mapImg=nextMap;
     if(!m.hasUnits){
-      installModel(buildSyntheticModel());
+      installModel(model);
       document.getElementById("simState").textContent=curReplay.art+" has no unit tracks \u2014 resim with the engine for full animation; synthetic preview";
       veilHide(tok);
       return;
     }
-    showArtifact(a,m);
+    showArtifact(a,model);
     /* the veil lifts when the pics/icons settled: the first frame the
        user sees carries its art (no blank dots) */
     preloadModelAssets(MODEL,function(){
@@ -3969,6 +3969,9 @@ function loadReplay(idx){
       document.getElementById("simState").textContent=entry.art+" not found \u2014 keep the previous replay, resim to produce it";
       return;
     }
+    /* The first request can be superseded before any model is installed. */
+    curReplay=entry;
+    mapImg=nextMap;
     installModel(buildSyntheticModel());
     document.getElementById("simState").textContent="no "+curReplay.art+" next to the page \u2014 synthetic preview";
   });

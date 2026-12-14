@@ -292,10 +292,12 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.ok(pick.onclick === null, "select uses onchange");
   pick.value = 1;
   (pick.onchange as () => void).call(pick);
-  // the switch re-runs the full fetch -> streamed inflate -> installModel
-  // chain. Wait for the second catalog entry, not the existing chip.
-  await waitFor(() => /battle3\.zkr/.test(String(byId("chip").textContent)));
-  assert.match(byId("chip").textContent, /battle3\.zkr/, "switching installs the second artifact");
+  // Wait for the selected artifact. The first entry already says battle4.zkr,
+  // so waiting for that name lets a pending load leak into the next page.
+  const selected = (globalThis as Record<string, any>).REPLAYS[1].art;
+  const installed = () => byId("chip").textContent.startsWith("rendering " + selected + " ");
+  await waitFor(installed);
+  assert.ok(installed(), "switching installs the second artifact");
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
@@ -433,7 +435,7 @@ test("antinuke hover: pointer css->device chain lands the hit test on the icon (
 
 test("only the latest replay can install, and a failed switch keeps its map", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-switch-"));
-  await runPage(buildArtifact(dir));
+  const { byId } = await runPage(buildArtifact(dir));
   const g: Record<string, any> = globalThis;
   const a = await g.ZkrReplay.parse(buildZkrFromResim(pageSnapshot(), { roster: pageRoster() }));
   const first = g.MODEL;
@@ -454,4 +456,13 @@ test("only the latest replay can install, and a failed switch keeps its map", as
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(g.mapImg.src, map);
   assert.equal(g.curReplay, g.REPLAYS[2]);
+  assert.equal(byId("replayPick").value, "2");
+
+  // A new selection can fail before the initial replay has loaded.
+  g.MODEL = null;
+  g.loadReplay(3);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(g.MODEL.synthetic);
+  assert.equal(g.curReplay, g.REPLAYS[3]);
+  assert.ok(byId("simState").textContent.includes(g.REPLAYS[3].art));
 });
