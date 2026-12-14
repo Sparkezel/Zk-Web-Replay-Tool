@@ -2599,6 +2599,12 @@ function renderArmy(model,tm){
   html+='</div>';
   el.innerHTML=html||'<div class="army-p" style="color:#9fb0b8">no units yet</div>';
   armyLabelPass(el);
+  bindArmyRows(el);
+  wikiTipHide();
+}
+/* Bind outside renderArmy so the persistent handlers don't share a
+   closure with the callbacks that capture the first visible model. */
+function bindArmyRows(el){
   if(!el._barBound){el._barBound=true;
     /* hovering a bar segment dims ONLY that player's tiles outside the
        segment's value class; hovering anything else clears every dim */
@@ -2632,7 +2638,6 @@ function renderArmy(model,tm){
     });
     el.addEventListener("mouseleave",function(){el._wt=null;wikiTipHide();});
   }
-  wikiTipHide();
 }
 /* battle-stat comparison HUD (map's left whitespace): per-stat side
    totals - sides split by allyteam parity exactly like the Army section,
@@ -3748,6 +3753,7 @@ function renderUnitStats(model,live,tm){
 }
 
 function installModel(model){
+  ex._ecoModel=null; /* a hidden graph skips drawEco and would retain the old replay */
   MODEL=model;
   SEL=null; /* the old replay's selected unit must not keep drawing */
   PT_SET={};PT_PICK=false; /* tracked players die with their replay */

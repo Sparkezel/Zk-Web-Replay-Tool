@@ -219,6 +219,20 @@ function teamConstantsAreGone(): boolean {
   return !/id="(cnt1|cnt2|t1label|t2label)"/.test(html);
 }
 
+test("a hidden graph releases the old replay on switch", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-graph-"));
+  await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  const old = g.MODEL;
+  assert.ok(g.ex._ecoModel === old);
+  g.VIS.eco = false;
+  g.installModel(g.buildSyntheticModel());
+  assert.ok(g.ex._ecoModel !== old);
+  g.VIS.eco = true;
+  g.drawFrame();
+  assert.ok(g.ex._ecoModel === g.MODEL);
+});
+
 /** Run the page script headlessly; drive the rAF loop and a timeline sweep. */
 async function runPage(serveFile: string | null): Promise<{ byId: (id: string) => El; state: SimState }> {
   const { byId, state } = installStubs(serveFile);
