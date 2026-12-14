@@ -23,6 +23,9 @@ test("a failed or empty capture keeps an existing replay", { skip: process.platf
   const job = { workDir: dir, demoPath, engineDir: dir };
   for (const [name, lines, code] of [
     ["saved.zkr", [meta], 1], ["saved.ZKR", ["ZKR {"], 0],
+    ["short.zkr", [meta, 'ZKR {"t":"pos","f":6,"p":[[1]]}'], 0],
+    ["invalid.zkr", [meta, 'ZKR {"t":"pos","f":6,"p":[[1,null,3]]}'], 0],
+    ["bad-id.zkr", [meta, 'ZKR {"t":"pos","f":6,"p":[[false,2,3],[1.5,2,3]]}'], 0],
     ["custom", [], 1], ["partial.zkr", [meta, pos], 1],
   ] as const) {
     const outPath = path.join(dir, name);
