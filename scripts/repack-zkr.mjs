@@ -1,8 +1,8 @@
 /**
  * Migrate an existing resim artifact in place — no engine re-run required.
  *
- * Resim sections (POS/EVNT/PROJ/LINK/STBX/UDEF/WDEF) are carried over byte
- * for byte; demo-derived sections (META/ROST/CHAT/DRAW/MACR/ECO/PSTA) are
+ * Resim payloads, including live ECO, are carried over byte for byte.
+ * Demo-derived sections (META/ROST/CHAT/DRAW/MACR/ECO/PSTA) are
  * rebuilt from the original .sdfz with the current builders, picking up new
  * fields like MACR.startPlayingFrame. It cannot restore information v1
  * artifacts never carried (cloak bits, META map dims, UDEF cloak radii) —
@@ -28,7 +28,6 @@ if (!artifactPath || !demoPath) {
 }
 
 const existing = readZkr(new Uint8Array(readFileSync(artifactPath)));
-const has = (id) => existing.some((s) => s.id === id);
 const get = (id) => existing.find((s) => s.id === id);
 
 const demo = parseSdfzFile(demoPath);
@@ -36,10 +35,11 @@ const codec = CODEC_DEFLATE;
 
 /* sanity: the demo must be the one this artifact was built from — a foreign
    demo would silently graft chat/eco of a different battle onto the resim */
+const meta = get(SECTION.META);
+const oldMeta = meta && JSON.parse(Buffer.from(meta.payload).toString("utf8"));
+const newMeta = JSON.parse(Buffer.from(buildMetaSection(demo)).toString("utf8"));
 {
-  const meta = existing.find((s) => s.id === SECTION.META);
-  const oldGameID = meta ? JSON.parse(Buffer.from(meta.payload).toString("utf8")).gameID : null;
-  const newMeta = JSON.parse(Buffer.from(buildMetaSection(demo)).toString("utf8"));
+  const oldGameID = oldMeta?.gameID;
   if (oldGameID && newMeta.gameID && oldGameID !== newMeta.gameID) {
     console.error(`refusing to repack: artifact gameID ${oldGameID} != demo gameID ${newMeta.gameID}`);
     process.exit(2);
@@ -49,20 +49,25 @@ const codec = CODEC_DEFLATE;
   }
 }
 
+// These fields come from the widget and the optional test-run cutoff.
+if (oldMeta?.map?.dims) newMeta.map.dims = oldMeta.map.dims;
+if (oldMeta?.gaiaTeam !== undefined) newMeta.gaiaTeam = oldMeta.gaiaTeam;
+if (oldMeta?.gameTime > 0) newMeta.gameTime = Math.min(newMeta.gameTime, oldMeta.gameTime);
+
+// Live stats have income arrays. A demo may have no trailing stats at all.
+const eco = get(SECTION.ECO);
+const teams = eco && JSON.parse(Buffer.from(eco.payload).toString("utf8")).teams;
+const keepEco = teams?.some(t => Array.isArray(t.income) || (!demo.teamStats.size && t.stats?.length));
+const refreshed = new Set([SECTION.META, SECTION.ROSTER, SECTION.CHAT, SECTION.MAPDRAW,
+  SECTION.MACRO, SECTION.ECO, SECTION.PLAYERSTATS]);
 const secs = [
-  { id: SECTION.META, version: 1, payload: buildMetaSection(demo), codec },
-  ...has(SECTION.STARTBOX) ? [{ id: SECTION.STARTBOX, version: get(SECTION.STARTBOX).version, payload: get(SECTION.STARTBOX).payload, codec }] : [],
+  { id: SECTION.META, version: 1, payload: Buffer.from(JSON.stringify(newMeta)), codec },
   { id: SECTION.ROSTER, version: 1, payload: buildRosterSection(demo), codec },
-  ...has(SECTION.UNITDEF) ? [{ id: SECTION.UNITDEF, version: get(SECTION.UNITDEF).version, payload: get(SECTION.UNITDEF).payload, codec }] : [],
-  ...has(SECTION.WEAPONDEF) ? [{ id: SECTION.WEAPONDEF, version: get(SECTION.WEAPONDEF).version, payload: get(SECTION.WEAPONDEF).payload, codec }] : [],
-  ...has(SECTION.POS) ? [{ id: SECTION.POS, version: get(SECTION.POS).version, payload: get(SECTION.POS).payload, codec }] : [],
-  ...has(SECTION.EVENTS) ? [{ id: SECTION.EVENTS, version: get(SECTION.EVENTS).version, payload: get(SECTION.EVENTS).payload, codec }] : [],
-  ...has(SECTION.PROJECTILES) ? [{ id: SECTION.PROJECTILES, version: get(SECTION.PROJECTILES).version, payload: get(SECTION.PROJECTILES).payload, codec }] : [],
-  ...has(SECTION.LINKS) ? [{ id: SECTION.LINKS, version: get(SECTION.LINKS).version, payload: get(SECTION.LINKS).payload, codec }] : [],
+  ...existing.filter(s => !refreshed.has(s.id)).map(s => ({ ...s, codec })),
   { id: SECTION.CHAT, version: 1, payload: buildChatSection(demo), codec },
   { id: SECTION.MAPDRAW, version: 1, payload: buildMapDrawSection(demo), codec },
   { id: SECTION.MACRO, version: 1, payload: buildMacroSection(demo), codec },
-  { id: SECTION.ECO, version: 1, payload: buildEcoSection(demo), codec },
+  keepEco ? { ...eco, codec } : { id: SECTION.ECO, version: 1, payload: buildEcoSection(demo), codec },
   { id: SECTION.PLAYERSTATS, version: 1, payload: buildPlayerStatsSection(demo), codec },
 ];
 
