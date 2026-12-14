@@ -385,6 +385,35 @@ test("#48: same-side antinukes merge into one coverage per ally team, attributed
   assert.equal(gs[0]!.emp, true);
 });
 
+test("scrolling a skipped panel into view refreshes it while paused", async () => {
+  const g: Record<string, any> = globalThis;
+  const saved = g.IntersectionObserver;
+  let observe: (entries: unknown[]) => void;
+  g.IntersectionObserver = class {
+    constructor(cb: typeof observe) { observe = cb; }
+    observe() {}
+  };
+  try {
+    const dir = mkdtempSync(path.join(tmpdir(), "zkr-scroll-"));
+    const { byId } = await runPage(buildArtifact(dir));
+    g.playing = false;
+    const target = byId("armyRows");
+    for (const value of [10, 60, 10]) {
+      observe!([{ target, isIntersecting: false }]);
+      target.innerHTML = "";
+      byId("timeline").oninput!({ target: { value } });
+      assert.equal(target.innerHTML, "");
+      observe!([{ target, isIntersecting: true }]);
+      assert.match(target.innerHTML, /army-cols/);
+      const seen = target.innerHTML;
+      g.drawFrame();
+      assert.equal(target.innerHTML, seen);
+    }
+  } finally {
+    g.IntersectionObserver = saved;
+  }
+});
+
 test("antinuke hover: pointer css->device chain lands the hit test on the icon (#48 follow-up)", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-page-hover-"));
   const artifact = buildArtifact(dir);
