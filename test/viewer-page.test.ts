@@ -193,6 +193,16 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
   return { byId, state };
 }
 
+test("Army and tracker nicks use light text with a separate team square (#74)", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-nick-"));
+  await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  for (const compact of [false, true]) {
+    const html = g.armyBlkHtml(g.MODEL, 1, 10, compact, true, compact);
+    assert.ok(html.includes('<span class="p-nick"><span class="dot" style="background:' + g.teamColor(1) + '"></span>'));
+  }
+});
+
 /** runPage's fixed waits can lose a race against the streamed inflate
  * (parse() awaits a DecompressionStream pipeline with thousands of microtask
  * hops) on slow CI machines — poll for install completion with a deadline

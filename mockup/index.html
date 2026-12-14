@@ -293,7 +293,7 @@
   #ptBody .bc-big{inset:0.5px}
   /* compact mode: radar icons instead of unit pics, square and smaller */
   #ptBody .uarm.cmp img{width:18px;height:18px}
-  .army-p .p-nick{min-width:112px;font-weight:600;font-size:12.5px}
+  .army-p .p-nick{min-width:112px;color:var(--txt);font-weight:600;font-size:12.5px}
   .army-p .p-icons{display:flex;flex-wrap:wrap;align-items:center}
   /* tiles: pic on top (44x35, the game's 1:0.79 squash), the g/r count
      BELOW it - the old inside-the-icon badge clipped and fought the art */
@@ -2793,8 +2793,8 @@ function armyBlkHtml(model,team,tm,compact,showDead,removable){
          collapsing the column as players die */
       barHtml='<div class="army-bar-wrap"><div class="army-bar army-bar-dead"></div></div>';
     }
-    html+='<div class="army-blk'+(bt<=0?" dead":"")+'">'+barHtml+'<div class="army-p"><span class="p-nick" style="color:'+
-      teamColor(team)+'">'+esc(teamLabelOf(model,team))+'</span>'+
+    html+='<div class="army-blk'+(bt<=0?" dead":"")+'">'+barHtml+'<div class="army-p"><span class="p-nick"><span class="dot" style="background:'+
+      teamColor(team)+'"></span>'+esc(teamLabelOf(model,team))+'</span>'+
       (removable?'<button class="p-x" data-team="'+team+'" title="stop tracking this player">&#10005;</button>':"")+
       '<span class="p-icons">';
     /* the break before the mobile army is ONE per block: the flag must
