@@ -306,12 +306,12 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.ok(pick.onclick === null, "select uses onchange");
   pick.value = 1;
   (pick.onchange as () => void).call(pick);
-  // the switch re-runs the full fetch -> streamed inflate -> installModel
-  // chain; wait for it rather than racing a fixed 20 ms sleep. The second
-  // catalog entry is the Otago 1 Hz capture (battle4.zkr) - the Otago pair
-  // sits together and Comet Catcher is parked until the decoder rewrite
-  await waitFor(() => /battle4\.zkr/.test(String(byId("chip").textContent)));
-  assert.match(byId("chip").textContent, /battle4\.zkr/, "switching installs the second artifact");
+  // Wait for the selected artifact. The first entry already says battle4.zkr,
+  // so waiting for that name lets a pending load leak into the next page.
+  const selected = (globalThis as Record<string, any>).REPLAYS[1].art;
+  const installed = () => byId("chip").textContent.startsWith("rendering " + selected + " ");
+  await waitFor(installed);
+  assert.ok(installed(), "switching installs the second artifact");
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
