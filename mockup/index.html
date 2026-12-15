@@ -1016,7 +1016,7 @@ function buildArtifactModel(artifact){
        fields the panels below read) */
     gaiaTeam:m.gaiaTeam!==undefined?m.gaiaTeam:-1,teamLog:m.teamLog,
     gameOverTm:m.gameOverTm!==undefined?m.gameOverTm:-1,awardsData:m.awards||[],officialAwards:m.officialAwards||[],awardTop:m.awardTop||{},
-    chatData:m.chatData||[],
+    chatData:m.chatData||[],spectators:m.spectators||[],
     /* autohost polls (resign/kick/exit) — parsed from relayed chat */
     votes:m.votes||[],
     /* metal-extractor units for spot ownership + the spots themselves */
@@ -3758,11 +3758,10 @@ function installModel(model){
      roster badge = participants + spectators straight from the roster */
   document.getElementById("battleTitle").textContent=curReplay.title||"Replay";
   document.getElementById("battleType").textContent=curReplay.type||"Casual";
-  var ps=model.players||[];
-  var np=ps.filter(function(p){return !p.spectator;}).length;
-  var ns=ps.filter(function(p){return p.spectator;}).length;
+  var np=(model.players||[]).length;
+  var specs=model.spectators||[],ns=specs.length;
   document.getElementById("battleRoster").textContent=
-    ns>0?np+" players + "+ns+" spectators":np+" players";
+    np+" players"+(ns?" + "+ns+(ns===1?" spectator":" spectators"):"");
   document.getElementById("timeline").max=model.END;
   /* switching artifacts drops the render-signature caches: the counts
      alone must not decide that feed/chat/grid look "unchanged" across
@@ -3775,10 +3774,9 @@ function installModel(model){
   /* spectators straight from the roster - the old hardcoded mockup list
      named players that were never in the game; hide the panel entirely
      when the game had no spectators */
-  var specs=(model.players||[]).filter(function(p){return p.spectator;});
   var specEl=document.getElementById("specList");
   if(specEl){
-    specEl.innerHTML=specs.map(function(p){return "<li>"+esc(p.name)+"</li>";}).join("");
+    specEl.innerHTML=specs.map(function(name){return "<li>"+esc(name)+"</li>";}).join("");
     var specPanel=specEl.closest?specEl.closest(".panel"):null;
     if(specPanel)specPanel.style.display=specs.length?"":"none";
   }

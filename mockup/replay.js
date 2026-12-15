@@ -2955,6 +2955,7 @@
       awardTop,
       startPolys,
       teamNames, teamMeta, allyNames, players, chatData,
+      spectators: rosterPlayers.filter((p) => p.spectator && p.name).map((p) => p.name),
       votes, metalSpots,
       /* superweapon detonations (Eos/Shockley/Quake/Inferno + Zenith
          meteors) and ground napalm patches — page paints both on the map */

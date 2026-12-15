@@ -83,6 +83,7 @@ function pageRoster() {
       { name: "Alpha", team: 0, elo: 1200, spectator: false, script: "player0" },
       { name: "Bravo", team: 1, elo: 1500, spectator: false, script: "player1" },
       { name: "Charlie", team: 2, elo: 2000, spectator: false, script: "player2" },
+      { name: "PlayerA", spectator: true, script: "player3" },
     ],
     teams: [{ num: 0, allyteam: 0 }, { num: 1, allyteam: 1 }, { num: 2, allyteam: 0 }],
     allyteams: [{ num: 0 }, { num: 1 }],
@@ -257,6 +258,9 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
 
   assert.match(byId("chip").textContent, /rendering battle4\.zkr \(\d+ units\)/,
     `artifact model must load (simState says: ${byId("simState").textContent})`);
+  assert.equal(byId("battleRoster").textContent, "3 players + 1 spectator");
+  assert.equal(byId("specList").innerHTML, "<li>PlayerA</li>");
+  assert.doesNotMatch(byId("teamRows").innerHTML, /PlayerA/);
   assert.ok(state.calls > 1000, `canvas must do real drawing (got ${state.calls} calls)`);
   assert.ok(state.raf.length > 0, "the rAF loop must keep scheduling frames");
   /* frame profiler: drawFrame stamps per-layer segments and profUI renders
