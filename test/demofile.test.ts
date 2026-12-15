@@ -308,3 +308,30 @@ test(".zkr roundtrip", () => {
 function gunzip(buf: Uint8Array): Uint8Array {
   return gunzipSync(buf);
 }
+
+test("an unfinished demo keeps whole packets through EOF and has no stats", () => {
+  const bytes = gunzip(buildToyDemo());
+  const h = new DataView(bytes.buffer, bytes.byteOffset);
+  const streamEnd = DEMOFILE_HEADER_SIZE + h.getInt32(304, true) + h.getInt32(308, true);
+  h.setInt32(308, 0, true);
+  for (const lost of [0, 1, 6]) {
+    const demo = parseDemo(bytes.subarray(0, streamEnd - lost), { keepChunks: true });
+    assert.equal(demo.complete, false);
+    assert.equal(demo.stream.chunks.length, lost ? 8 : 9);
+    assert.equal(demo.stream.playerStats.length, 2);
+    assert.equal(demo.stream.gameOvers.length, lost ? 0 : 1);
+    assert.deepEqual(demo.winners, []);
+    assert.deepEqual(demo.playerStats, []);
+    assert.equal(demo.teamStats.size, 0);
+  }
+});
+
+test("a short stream or stats block is incomplete in META too", () => {
+  const bytes = gunzip(buildToyDemo());
+  for (const lost of [1, 50]) {
+    const demo = parseDemo(bytes.subarray(0, bytes.length - lost));
+    const meta = readZkr(buildZkrFromDemo(demo)).find((s) => s.id === SECTION.META)!;
+    assert.equal(JSON.parse(new TextDecoder().decode(meta.payload)).complete, false);
+    assert.equal(demo.stream.playerStats.length, 2);
+  }
+});

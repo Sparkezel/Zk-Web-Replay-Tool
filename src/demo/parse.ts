@@ -11,7 +11,7 @@ import { parseDemoStream, type DemoStreamResult } from "./stream.js";
 
 export interface ParsedDemo {
   header: DemoFileHeader;
-  /** false if the host crashed while recording (demoStreamSize == 0) */
+  /** false for an unfinalized demo or missing bytes in the declared blocks */
   complete: boolean;
   startscript: ReturnType<typeof parseStartscript>;
   roster: ReturnType<typeof roster>;
@@ -123,15 +123,14 @@ export function parseDemo(demoBytes: Uint8Array, opts: ParseOptions = {}): Parse
   pos += header.scriptSize;
   const startscript = parseStartscript(new TextDecoder().decode(scriptBuf).replace(/\0+$/, ""));
 
-  const streamBuf = demoBytes.subarray(pos);
-  const streamEnd = header.demoStreamSize > 0
-    ? Math.min(header.demoStreamSize, streamBuf.byteLength)
-    : streamBuf.byteLength;
-  const stream = parseDemoStream(streamBuf.subarray(0, streamEnd), header, {
+  const stream = parseDemoStream(demoBytes, header, {
+    startIndex: pos,
     keepChunks: opts.keepChunks ?? false,
   });
-  pos += streamEnd;
-  const complete = header.demoStreamSize > 0;
+  const finalized = header.demoStreamSize > 0;
+  pos = finalized ? pos + header.demoStreamSize : demoBytes.byteLength;
+  const complete = finalized &&
+    pos + header.winningAllyTeamsSize + header.playerStatSize + header.teamStatSize <= demoBytes.byteLength;
 
   const winners: number[] = [];
   for (let i = 0; i < header.winningAllyTeamsSize && pos + i < demoBytes.byteLength; i++) {
@@ -146,7 +145,7 @@ export function parseDemo(demoBytes: Uint8Array, opts: ParseOptions = {}): Parse
   }
 
   const teamStats = new Map<number, TeamStatistics[]>();
-  if (complete && pos + 4 * header.numTeams <= demoBytes.byteLength) {
+  if (finalized && pos + 4 * header.numTeams <= demoBytes.byteLength) {
     // DemoRecorder::WriteTeamStats writes ALL counts first (numTeams × u32),
     // then every team's records in team order
     const counts = new DataView(demoBytes.buffer, demoBytes.byteOffset + pos, 4 * header.numTeams);
