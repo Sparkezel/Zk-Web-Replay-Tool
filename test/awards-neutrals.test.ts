@@ -234,3 +234,20 @@ test("model: powerhouse prefers income capacity over the throttled produced slop
   for (const a of m.awards) byKey[a.key] = a as { team: number; message: string };
   assert.deepEqual([byKey.powerhouse.team, byKey.powerhouse.message], [0, "Peak income: 200/s"]);
 });
+
+test("Loot & Pillage counts mexes at least 90% built at death", () => {
+  const fx = awardsFixture();
+  const mex = fx.pos.units.find(u => u.unitID === 2)!;
+  const rows = fx.evnt.records.filter(r => r.unitID === 2);
+  // Together with the original mex, fourteen qualify. The last one
+  // straddles the threshold between packed values 229 and 230.
+  for (let id = 100; id < 114; id++) {
+    const samples = { ...mex.samples, bd: Uint8Array.of(255, 255, id === 113 ? 229 : 255) };
+    fx.pos.units.push({ ...mex, unitID: id, samples });
+    for (const row of rows) fx.evnt.records.push({ ...row, unitID: id });
+  }
+  const award = () => ZkrReplay.artifactToModel(fx).awards.find(a => a.key === "mexkill");
+  assert.equal(award(), undefined);
+  fx.pos.units.at(-1)!.samples.bd[2] = 230;
+  assert.equal(award()?.message, "15 mexes destroyed");
+});

@@ -2635,7 +2635,7 @@
       if (victim.def === "staticmex") {
         const tr = victim.track;
         const at = tr && tr.n ? trackAt(tr, r.frame / 30) : null;
-        if (!at || at.bd === undefined || at.bd >= 0.9 * 255) {
+        if (!at || at.bd === undefined || at.bd >= 0.9) {
           mexKilled[kt] = (mexKilled[kt] || 0) + 1;
         }
       } else if (victim.commLevel !== undefined) {
