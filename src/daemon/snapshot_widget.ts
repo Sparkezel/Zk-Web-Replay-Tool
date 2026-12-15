@@ -691,7 +691,9 @@ local function pollTeamStats(frame)
         if t == nil then t = {} clsByTeam[team] = t end
         t[AWD_RECLAIM] = rc
       end
-      local first = tstNext[team] or 0
+      -- Recoil uses one-based indices and clamps 0 to row 1. Starting
+      -- at 0 records the first row twice and leaves every poll one behind.
+      local first = tstNext[team] or 1
       local hist = Spring.GetTeamStatsHistory(team, first)
       if hist ~= nil then
         for i = 1, #hist do
