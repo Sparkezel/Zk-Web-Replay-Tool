@@ -193,6 +193,16 @@ function installStubs(serveFile: string | null): { byId: (id: string) => El; sta
   return { byId, state };
 }
 
+test("Army and tracker nicks use light text with a separate team square (#74)", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-nick-"));
+  await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  for (const compact of [false, true]) {
+    const html = g.armyBlkHtml(g.MODEL, 1, 10, compact, true, compact);
+    assert.ok(html.includes('<span class="p-nick"><span class="dot" style="background:' + g.teamColor(1) + '"></span>'));
+  }
+});
+
 /** runPage's fixed waits can lose a race against the streamed inflate
  * (parse() awaits a DecompressionStream pipeline with thousands of microtask
  * hops) on slow CI machines — poll for install completion with a deadline
@@ -292,12 +302,12 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.ok(pick.onclick === null, "select uses onchange");
   pick.value = 1;
   (pick.onchange as () => void).call(pick);
-  // the switch re-runs the full fetch -> streamed inflate -> installModel
-  // chain; wait for it rather than racing a fixed 20 ms sleep. The second
-  // catalog entry is the Otago 1 Hz capture (battle4.zkr) - the Otago pair
-  // sits together and Comet Catcher is parked until the decoder rewrite
-  await waitFor(() => /battle4\.zkr/.test(String(byId("chip").textContent)));
-  assert.match(byId("chip").textContent, /battle4\.zkr/, "switching installs the second artifact");
+  // Wait for the selected artifact. The first entry already says battle4.zkr,
+  // so waiting for that name lets a pending load leak into the next page.
+  const selected = (globalThis as Record<string, any>).REPLAYS[1].art;
+  const installed = () => byId("chip").textContent.startsWith("rendering " + selected + " ");
+  await waitFor(installed);
+  assert.ok(installed(), "switching installs the second artifact");
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
