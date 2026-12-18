@@ -218,6 +218,9 @@ export interface StartboxData {
 export interface SnapshotData {
   meta: { mapW?: number; mapH?: number; engine?: string; gameVersion?: string };
   units: Map<number, UnitTrack>;
+  /** Recoil may reuse a dead unit's slot. Keep each life distinct in .zkr. */
+  unitAliases?: Map<number, number>;
+  deadUnits?: Set<number>;
   events: EvntRecord[];
   projectiles: Map<number, ProjTrack>;
   /** tracks closed because their proID was recycled — packed like any other */
@@ -321,6 +324,11 @@ export function ingestLine(snap: SnapshotData, line: string): IngestResult {
   }
 }
 
+function replayUnitID(snap: SnapshotData, raw: unknown): number {
+  const id = num(raw);
+  return snap.unitAliases?.get(id) ?? id;
+}
+
 export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): void {
   switch (ev["t"]) {
     case "meta": {
@@ -368,11 +376,11 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       return;
     }
     case "spawn": {
-      const unitID = num(ev["u"]);
+      let unitID = replayUnitID(snap, ev["u"]);
       const defID = num(ev["d"]);
       const name = typeof ev["n"] === "string" ? ev["n"] : undefined;
       const team = num(ev["tm"]);
-      const builderID = num(ev["b"]);
+      const builderID = replayUnitID(snap, ev["b"]);
       const frame = num(ev["f"], 0);
       // engine bookkeeping units (terraform helper) are noise: no track, no event
       if (name === "terraunit" || snap.unitDefs.get(defID)?.name === "terraunit") {
@@ -382,6 +390,11 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       // Spring recycles unitIDs; if this id belonged to an excluded unit
       // before, the real spawn reclaims it (matches the widget's cleanup)
       snap.ignoredUnits.delete(unitID);
+      if (snap.deadUnits?.delete(unitID)) {
+        // Engine slots are below 32000. The artifact uses 32-bit unit IDs.
+        unitID = 0x10000 + snap.units.size;
+        (snap.unitAliases ??= new Map()).set(num(ev["u"]), unitID);
+      }
       let track = snap.units.get(unitID);
       if (!track) {
         track = { unitID, defID, name, team, samples: [] };
@@ -413,8 +426,9 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
         // Missing coordinates would otherwise become a sample at (0, 0)
         // and make an empty capture look playable.
         if (!Array.isArray(row) || !Number.isFinite(row[1]) || !Number.isFinite(row[2])) continue;
-        const unitID = row[0];
-        if (typeof unitID !== "number" || !Number.isInteger(unitID) || unitID < 0 || unitID > 0xffffffff) continue;
+        const rawID = row[0];
+        if (typeof rawID !== "number" || !Number.isInteger(rawID) || rawID < 0 || rawID > 0xffffffff) continue;
+        const unitID = replayUnitID(snap, rawID);
         if (snap.ignoredUnits.has(unitID)) continue;
         const track = snap.units.get(unitID) ?? {
           unitID, defID: -1, samples: [] as PosSample[],
@@ -442,13 +456,14 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       return;
     }
     case "death": {
-      const unitID = num(ev["u"]);
+      const unitID = replayUnitID(snap, ev["u"]);
       if (snap.ignoredUnits.has(unitID)) return;
+      (snap.deadUnits ??= new Set()).add(unitID);
       snap.events.push({
         kind: "death",
         frame: num(ev["f"], 0),
         unitID,
-        int1: num(ev["k"]),
+        int1: replayUnitID(snap, ev["k"]),
         int2: num(ev["kt"]),
         int3: num(ev["w"]),
       });
@@ -457,7 +472,7 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       return;
     }
     case "linkx": {
-      const lampID = num(ev["lamp"]);
+      const lampID = replayUnitID(snap, ev["lamp"]);
       const link = snap.links.get(lampID);
       if (link && link.closeFrame === undefined) link.closeFrame = num(ev["f"], 0);
       return;
@@ -479,7 +494,7 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       const rows = (snap.stockpile ??= []);
       for (const row of (ev["p"] ?? []) as Array<[number, number, number]>) {
         if (!Array.isArray(row) || row.length < 3) continue;
-        rows.push({ unitID: num(row[0], -1), frame: num(row[1], 0), count: num(row[2], 0) });
+        rows.push({ unitID: replayUnitID(snap, row[0]), frame: num(row[1], 0), count: num(row[2], 0) });
       }
       return;
     }
@@ -523,7 +538,7 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       // second: u = unitID, o = old team, n = new team; packed as a
       // "transfer" EVNT record (int1 = new team, int2 = old team)
       snap.events.push({
-        kind: "transfer", frame: num(ev["f"], 0), unitID: num(ev["u"], -1),
+        kind: "transfer", frame: num(ev["f"], 0), unitID: replayUnitID(snap, ev["u"]),
         int1: num(ev["n"], -1), int2: num(ev["o"], -1), int3: -1,
       });
       return;
@@ -571,7 +586,7 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       for (const row of (ev["p"] ?? []) as Array<[number, number, number, number]>) {
         if (!Array.isArray(row) || row.length < 4) continue;
         snap.states.push({
-          unitID: num(row[0], -1),
+          unitID: replayUnitID(snap, row[0]),
           frame: num(row[1], 0),
           bits: num(row[2], 0),
           slow: num(row[3], 0) / 16,
@@ -612,8 +627,8 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       snap.events.push({
         kind: "engage",
         frame: num(ev["f"], 0),
-        unitID: num(ev["u"]),
-        int1: num(ev["v"]),
+        unitID: replayUnitID(snap, ev["u"]),
+        int1: replayUnitID(snap, ev["v"]),
         int2: -1,
         int3: -1,
       });
