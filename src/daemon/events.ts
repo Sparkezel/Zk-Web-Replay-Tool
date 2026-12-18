@@ -410,7 +410,11 @@ export function ingestEvent(snap: SnapshotData, ev: Record<string, unknown>): vo
       const frame = num(ev["f"], 0);
       const rows = Array.isArray(ev["p"]) ? (ev["p"] as unknown[][]) : [];
       for (const row of rows) {
-        const unitID = num(row[0]);
+        // Missing coordinates would otherwise become a sample at (0, 0)
+        // and make an empty capture look playable.
+        if (!Array.isArray(row) || !Number.isFinite(row[1]) || !Number.isFinite(row[2])) continue;
+        const unitID = row[0];
+        if (typeof unitID !== "number" || !Number.isInteger(unitID) || unitID < 0 || unitID > 0xffffffff) continue;
         if (snap.ignoredUnits.has(unitID)) continue;
         const track = snap.units.get(unitID) ?? {
           unitID, defID: -1, samples: [] as PosSample[],
