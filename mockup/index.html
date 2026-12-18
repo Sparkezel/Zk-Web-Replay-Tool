@@ -3001,7 +3001,13 @@ var VIS={};
 (function(){
   if(typeof IntersectionObserver==="undefined")return;
   var io=new IntersectionObserver(function(entries){
-    entries.forEach(function(en){VIS[en.target.id]=en.isIntersecting;});
+    var refresh=false;
+    entries.forEach(function(en){
+      if(en.isIntersecting&&VIS[en.target.id]===false)refresh=true;
+      VIS[en.target.id]=en.isIntersecting;
+    });
+    /* A paused clock won't schedule a draw after scrolling. */
+    if(refresh&&MODEL&&!playing)drawFrame();
   },{rootMargin:"160px 0px"});
   ["feed","chat","eco","armyRows","unitCounts","cmpHud"].forEach(function(id){
     var el=document.getElementById(id);if(el)io.observe(el);
