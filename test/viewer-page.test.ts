@@ -250,6 +250,29 @@ async function runPage(serveFile: string | null): Promise<{ byId: (id: string) =
   return { byId, state };
 }
 
+test("transfers move live units, losses and kills to their current owners across seeks", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-transfer-"));
+  const snap = pageSnapshot();
+  snap.events.push(
+    { kind: "transfer", frame: 600, unitID: 1, int1: 2, int2: 0, int3: -1 },
+    { kind: "transfer", frame: 900, unitID: 3, int1: 0, int2: 1, int3: -1 },
+  );
+  snap.events.find((e) => e.kind === "death")!.int2 = 2;
+  const file = path.join(dir, "battle4.zkr");
+  writeFileSync(file, buildZkrFromResim(snap, { roster: pageRoster() }));
+  const { byId } = await runPage(file);
+  const g: Record<string, any> = globalThis;
+  for (const tm of [10, 25, 45, 55, 10, 55]) {
+    byId("timeline").oninput!({ target: { value: tm } });
+    const counts = String(byId("unitCounts").innerHTML);
+    assert.ok(counts.includes('data-team="2" data-units="' + (tm < 20 ? 1 : 2) + '"'));
+    assert.equal(g.lossStatsAt(g.MODEL, 0, tm).v, tm < 50 ? 0 : 900);
+    assert.equal(g.lossStatsAt(g.MODEL, 1, tm).n, 0);
+    assert.equal(g.killStatsAt(g.MODEL, 2, tm).v, tm < 50 ? 0 : 900);
+    assert.equal(g.killStatsAt(g.MODEL, 0, tm).v, 0);
+  }
+});
+
 test("page renders a packed artifact: play + seek survive, units are drawn", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-page-"));
   const artifact = buildArtifact(dir);
@@ -292,12 +315,12 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.ok(pick.onclick === null, "select uses onchange");
   pick.value = 1;
   (pick.onchange as () => void).call(pick);
-  // the switch re-runs the full fetch -> streamed inflate -> installModel
-  // chain; wait for it rather than racing a fixed 20 ms sleep. The second
-  // catalog entry is the Otago 1 Hz capture (battle4.zkr) - the Otago pair
-  // sits together and Comet Catcher is parked until the decoder rewrite
-  await waitFor(() => /battle4\.zkr/.test(String(byId("chip").textContent)));
-  assert.match(byId("chip").textContent, /battle4\.zkr/, "switching installs the second artifact");
+  // Wait for the selected artifact. The first entry already says battle4.zkr,
+  // so waiting for that name lets a pending load leak into the next page.
+  const selected = (globalThis as Record<string, any>).REPLAYS[1].art;
+  const installed = () => byId("chip").textContent.startsWith("rendering " + selected + " ");
+  await waitFor(installed);
+  assert.ok(installed(), "switching installs the second artifact");
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
