@@ -219,6 +219,20 @@ function teamConstantsAreGone(): boolean {
   return !/id="(cnt1|cnt2|t1label|t2label)"/.test(html);
 }
 
+test("a hidden graph releases the old replay on switch", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-graph-"));
+  await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  const old = g.MODEL;
+  assert.ok(g.ex._ecoModel === old);
+  g.VIS.eco = false;
+  g.installModel(g.buildSyntheticModel());
+  assert.ok(g.ex._ecoModel !== old);
+  g.VIS.eco = true;
+  g.drawFrame();
+  assert.ok(g.ex._ecoModel === g.MODEL);
+});
+
 /** Run the page script headlessly; drive the rAF loop and a timeline sweep. */
 async function runPage(serveFile: string | null): Promise<{ byId: (id: string) => El; state: SimState }> {
   const { byId, state } = installStubs(serveFile);
@@ -292,12 +306,12 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.ok(pick.onclick === null, "select uses onchange");
   pick.value = 1;
   (pick.onchange as () => void).call(pick);
-  // the switch re-runs the full fetch -> streamed inflate -> installModel
-  // chain; wait for it rather than racing a fixed 20 ms sleep. The second
-  // catalog entry is the Otago 1 Hz capture (battle4.zkr) - the Otago pair
-  // sits together and Comet Catcher is parked until the decoder rewrite
-  await waitFor(() => /battle4\.zkr/.test(String(byId("chip").textContent)));
-  assert.match(byId("chip").textContent, /battle4\.zkr/, "switching installs the second artifact");
+  // Wait for the selected artifact. The first entry already says battle4.zkr,
+  // so waiting for that name lets a pending load leak into the next page.
+  const selected = (globalThis as Record<string, any>).REPLAYS[1].art;
+  const installed = () => byId("chip").textContent.startsWith("rendering " + selected + " ");
+  await waitFor(installed);
+  assert.ok(installed(), "switching installs the second artifact");
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
