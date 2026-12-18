@@ -1466,11 +1466,12 @@ function draw(model,tm){profSeg("backdrop");
     });
   }
   var ANTI_BW=1.4;
-  var sc=antiScratch(Math.max(1,Math.round(W*DPR)),Math.max(1,Math.round(H*DPR)));
+  /* fitCanvas already applied DPR. Match the fitted map in device pixels. */
+  var sc=antiGroups.length?antiScratch(Math.max(1,Math.round(W)),Math.max(1,Math.round(H))):null;
   antiGroups.forEach(function(g){
     if(sc&&sc._ctx){
       var sx=sc._ctx;
-      sx.setTransform(DPR,0,0,DPR,0,0);
+      sx.setTransform(sc.width/W,0,0,sc.height/H,0,0);
       /* steady pass: ONE merged shape of the side's WORKING coverage -
          opaque union fill, then the shrunk union punched out with
          destination-out leaves exactly a border along the OUTER
