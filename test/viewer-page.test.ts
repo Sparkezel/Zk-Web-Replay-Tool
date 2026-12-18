@@ -292,12 +292,12 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.ok(pick.onclick === null, "select uses onchange");
   pick.value = 1;
   (pick.onchange as () => void).call(pick);
-  // the switch re-runs the full fetch -> streamed inflate -> installModel
-  // chain; wait for it rather than racing a fixed 20 ms sleep. The second
-  // catalog entry is the Otago 1 Hz capture (battle4.zkr) - the Otago pair
-  // sits together and Comet Catcher is parked until the decoder rewrite
-  await waitFor(() => /battle4\.zkr/.test(String(byId("chip").textContent)));
-  assert.match(byId("chip").textContent, /battle4\.zkr/, "switching installs the second artifact");
+  // Wait for the selected artifact. The first entry already says battle4.zkr,
+  // so waiting for that name lets a pending load leak into the next page.
+  const selected = (globalThis as Record<string, any>).REPLAYS[1].art;
+  const installed = () => byId("chip").textContent.startsWith("rendering " + selected + " ");
+  await waitFor(installed);
+  assert.ok(installed(), "switching installs the second artifact");
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
@@ -431,4 +431,38 @@ test("antinuke hover: pointer css->device chain lands the hit test on the icon (
 
   g.PTR = null;
   g.devicePixelRatio = undefined;
+});
+
+test("only the latest replay can install, and a failed switch keeps its map", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-switch-"));
+  const { byId } = await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  const a = await g.ZkrReplay.parse(buildZkrFromResim(pageSnapshot(), { roster: pageRoster() }));
+  const first = g.MODEL;
+  let release!: (a: unknown) => void;
+  g.loadArtifact = () => new Promise((resolve) => { release = resolve; });
+  g.loadReplay(1);
+  g.loadArtifact = async () => a;
+  g.loadReplay(2);
+  await waitFor(() => g.MODEL !== first);
+  const latest = g.MODEL;
+  assert.notEqual(latest, first);
+  release(a);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(g.MODEL === latest, true, "late response replaced the last selection");
+  const map = g.mapImg.src;
+  g.loadArtifact = async () => { throw new Error("404"); };
+  g.loadReplay(3);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(g.mapImg.src, map);
+  assert.equal(g.curReplay, g.REPLAYS[2]);
+  assert.equal(byId("replayPick").value, "2");
+
+  // A new selection can fail before the initial replay has loaded.
+  g.MODEL = null;
+  g.loadReplay(3);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(g.MODEL.synthetic);
+  assert.equal(g.curReplay, g.REPLAYS[3]);
+  assert.ok(byId("simState").textContent.includes(g.REPLAYS[3].art));
 });
