@@ -309,6 +309,30 @@ test("page falls back to the synthetic preview when the artifact fetch fails", a
   assert.ok(state.raf.length > 0, "loop alive after synthetic fallback");
 });
 
+test("seeking past old flashes does not replay them all at once", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-flash-"));
+  const { byId, state } = await runPage(buildArtifact(dir));
+  const g: Record<string, any> = globalThis;
+  g.playing = false;
+  const flashes = [5, 15, 59.8, 70].map((t) => ({
+    t, fade: "fast", x: 0.5, y: 0.5, r: 100, col: "255,72,56",
+  }));
+  g.MODEL.explosions = flashes;
+  const seek = (value: number) => byId("timeline").oninput!({ target: { value } });
+  const lit = () => flashes.filter((e) => state.time - e._seen < 500).map((e) => e.t);
+  seek(60);
+  assert.deepEqual(lit(), [59.8]);
+  seek(10);
+  assert.deepEqual(lit(), []);
+  seek(15);
+  assert.deepEqual(lit(), [15]);
+  state.time += 510;
+  g.drawFrame();
+  assert.deepEqual(lit(), []);
+  seek(60);
+  assert.deepEqual(lit(), [59.8]);
+});
+
 test("healthv2 shading + wreck markers draw without breaking the loop", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zkr-page2-"));
   const artifact = buildArtifact(dir);

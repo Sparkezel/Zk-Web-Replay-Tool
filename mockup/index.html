@@ -1152,7 +1152,7 @@ window.addEventListener("unhandledrejection",function(){
   diag("promise","unhandled rejection (see console)");
 });
 
-function draw(model,tm){profSeg("backdrop");
+function draw(model,tm,seeking){profSeg("backdrop");
   var Wc=cv.width,Hc=cv.height;
   cx.fillStyle="#161b1d";cx.fillRect(0,0,Wc,Hc);
   var fit=ZkrReplay.mapFitRect(model.mapW||0,model.mapH||0,Wc,Hc);
@@ -1307,13 +1307,11 @@ function draw(model,tm){profSeg("backdrop");
       a=1-d/30;
     }else if(e.fade==="fast"){
       if(tm<e.t){e._seen=undefined;return;}
-      if(e._seen===undefined)e._seen=wallNow;
+      /* On a seek, age the flash from its replay time. During playback,
+         start its half-second fade when it first appears at any speed. */
+      if(seeking)e._seen=wallNow-(tm-e.t)*1000;
+      else if(e._seen===undefined)e._seen=wallNow;
       a=1-(wallNow-e._seen)/500;       /* ~5 rAF frames at any speed */
-      /* exploded ONCE: after the flash it stays dark for the rest of this
-         pass through time. The old wallNow-based reset re-armed _seen every
-         2.5 s, so later redraws re-flashed forever ("exploding constantly");
-         the only re-arm is playback returning to before the blast (seek,
-         loop) or a fresh model */
       if(a<=0)return;
     }else{
       if(!(tm>=e.t&&tm<=e.t+(e.dur||8)))return;
@@ -2500,8 +2498,7 @@ function renderEcoReadout(model,tm,fld){
     var rect=ec.getBoundingClientRect();
     var fx=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
     t=fx*MODEL.END;
-    document.getElementById("timeline").value=Math.min(t,MODEL.END);
-    drawFrame();
+    drawFrame("seek");
   }
   /* hover probe: the highlighted players' values at the time under the
      cursor (top values when nobody is isolated). Pure overlay - the graph
@@ -2985,7 +2982,7 @@ speeds.forEach(function(s){var b=document.createElement("button");
   sbox.appendChild(b);});
 var pb=document.getElementById("playBtn");
 pb.onclick=function(){if(!MODEL)return;playing=!playing;if(t>=MODEL.END)t=0;pb.textContent=playing?"\u23f8 Pause":"\u25b6 Play";};
-document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFrame();};
+document.getElementById("timeline").oninput=function(e){t=+e.target.value;drawFrame("seek");};
 /* wall-clock ms at draw time — explosion flashes and state flickers decay
    by REAL time so their look is identical at every replay speed */
 var wallNow=0;
@@ -3008,7 +3005,7 @@ var VIS={};
   });
 })();
 function panelVisible(id){return VIS[id]!==false;}
-function drawFrame(){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t);
+function drawFrame(reason){if(!MODEL)return;wallNow=performance.now();profStart();fitCanvas();draw(MODEL,t,reason==="seek");
   profSeg("feed");if(panelVisible("feed"))renderFeed(MODEL,t);
   profSeg("chat");if(panelVisible("chat"))renderChat(MODEL,t);
   profSeg("eco-graph");if(panelVisible("eco"))drawEco(MODEL,t);
