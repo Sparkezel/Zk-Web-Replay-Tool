@@ -82,7 +82,10 @@ export function parseDemoStream(
   const frameOf = (modGameTime: number) => Math.round(modGameTime * 30);
   let startPlayingSeen = false;
   let pos = opts.startIndex ?? 0;
-  const end = Math.min(pos + header.demoStreamSize, streamBuf.byteLength);
+  // Recoil leaves this zero until finalization. The stream then runs to EOF.
+  const end = header.demoStreamSize === 0
+    ? streamBuf.byteLength
+    : Math.min(pos + header.demoStreamSize, streamBuf.byteLength);
 
   while (pos + 8 <= end) {
     const modGameTime = dv.getFloat32(pos, true);

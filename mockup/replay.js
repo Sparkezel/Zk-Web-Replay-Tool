@@ -795,16 +795,19 @@
     const sections = [];
     const raw = {};
     let o = 4;
-    while (o + 16 <= u8.byteLength) {
+    while (o < u8.byteLength) {
+      if (o + 16 > u8.byteLength) throw new Error("truncated section header");
       const id = String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]).trim();
       const version = new DataView(u8.buffer, u8.byteOffset + o + 4, 2).getUint16(0, true);
       const codec = u8[o + 6];
       const uncompressedSize = new DataView(u8.buffer, u8.byteOffset + o + 8, 4).getUint32(0, true);
       const compressedSize = new DataView(u8.buffer, u8.byteOffset + o + 12, 4).getUint32(0, true);
       o += 16;
+      if (o + compressedSize > u8.byteLength) throw new Error("truncated section " + id);
       let data = u8.subarray(o, o + compressedSize);
       o += compressedSize;
       if (codec !== 0) data = await inflateSection(codec, data);
+      if (data.byteLength !== uncompressedSize) throw new Error("size mismatch in section " + id);
       if (data.byteOffset !== 0 || data.byteLength !== data.buffer.byteLength) data = data.slice();
       raw[id] = data;
       sections.push({ id, version, codec, uncompressedSize });

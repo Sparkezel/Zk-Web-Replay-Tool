@@ -89,7 +89,6 @@ export async function resimBattle(job: ResimJob, log: Logger = consoleLogger): P
   log.info(`parsed demo ${path.basename(demoPath)}: engine=${demo.header.versionString} players=${demo.header.numPlayers} teams=${demo.header.numTeams ?? "?"} complete=${demo.complete}`);
 
   let zkrLines = 0;
-  let resimulated = false;
   let stoppedAtFrame = -1;
   let snap: SnapshotData | undefined;
 
@@ -129,37 +128,42 @@ export async function resimBattle(job: ResimJob, log: Logger = consoleLogger): P
         stopAfterFrame: job.stopAfterGameMin !== undefined ? job.stopAfterGameMin * 30 * 60 : undefined,
         lastFrame: Math.round(demo.stream.lastModGameTime * 30),
       });
-      snap = run.snapshot;
       zkrLines = run.zkrLines;
       if (run.stoppedEarly) stoppedAtFrame = run.simFrame;
       log.info(`resim reached frame=${run.simFrame} phase=${run.phase}${run.stoppedEarly ? " (truncated test run)" : ""}`);
-      resimulated = zkrLines > 0;
-      if (zkrLines === 0) log.warn("engine produced no ZKR frames; falling back to cheap-parse sections");
+      // Definitions and malformed lines also count as ZKR output. Only replace
+      // a replay with playable tracks. A deliberate stop or post-game kill is OK.
+      const finished = (run.code === 0 && !run.timedOut) || run.stoppedEarly || run.snapshot.gameOvers.length > 0;
+      if (finished && [...run.snapshot.units.values()].some(u => u.samples.length > 0)) {
+        snap = run.snapshot;
+      } else {
+        log.warn("resim failed or captured no positions; falling back to cheap-parse sections");
+      }
     } else {
       log.warn("engine not available; packing cheap-parse sections only (--engine-dir or --engine-version enables resim)");
     }
   }
 
   let artifactPath = job.outPath ?? path.join(root, "artifacts", `${battleID}.zkr`);
-  const resimPacked = snap !== undefined && zkrLines > 0;
+  const resimPacked = snap !== undefined;
   if (!resimPacked && existsSync(artifactPath)) {
     /* a run that captured nothing (broken widget, engine died on the
        demo-port bind because a live Spring session holds it, --no-resim)
        must NEVER regress a good artifact to the M1-only cheap parse:
        park the fallback beside it instead */
-    artifactPath = artifactPath.replace(/\.zkr(\.\w+)?$/, ".cheap.zkr");
+    artifactPath = artifactPath.replace(/\.zkr(\.\w+)?$/i, "") + ".cheap.zkr";
     log.warn(`no resim sections captured; the existing artifact is KEPT and the cheap-parse fallback goes to ${artifactPath}`);
   }
   log.info(`packing ${resimPacked ? "resim" : "cheap-parse"} sections ...`);
   mkdirSync(path.dirname(artifactPath), { recursive: true });
-  const zkr = snap !== undefined && zkrLines > 0
+  const zkr = snap !== undefined
     ? buildZkrFromResim(snap, {
         demo, posRate: job.posRate, projectiles: job.projectiles,
         lastSimFrame: stoppedAtFrame > 0 ? stoppedAtFrame : undefined,
       })
     : buildZkrFromDemo(demo);
   writeFileSync(artifactPath, zkr);
-  log.info(`artifact written: ${artifactPath} (${zkr.byteLength} bytes, resim=${resimulated})`);
+  log.info(`artifact written: ${artifactPath} (${zkr.byteLength} bytes, resim=${resimPacked})`);
 
   // map backdrop: every .smf embeds its own minimap; decode it for the viewer.
   // packed .sd7/.sdz map archives count too — a typical install has few loose
@@ -193,7 +197,7 @@ export async function resimBattle(job: ResimJob, log: Logger = consoleLogger): P
     battleID,
     demoPath,
     artifactPath,
-    resimulated,
+    resimulated: resimPacked,
     zkrLines,
     sections: snap === undefined
       ? ["META", "ROST", "CHAT", "DRAW", "MACR", "ECO", "PSTA"]
