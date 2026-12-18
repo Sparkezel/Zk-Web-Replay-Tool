@@ -772,7 +772,7 @@ end
 -- the table column reads cumDmg, the game awards also get empDmg
 local function pollDamage(frame)
   local rows, len = {}, 0
-  for team = 0, 63 do
+  for _, team in ipairs(Spring.GetTeamList()) do
     local cum = dmgByTeam[team]
     local emp = empByTeam[team]
     if cum ~= nil or emp ~= nil then
