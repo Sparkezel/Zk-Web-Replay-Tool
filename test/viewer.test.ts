@@ -1610,3 +1610,20 @@ test("commander portraits: every morph stage resolves to the chassis unit pic", 
   assert.equal(ZkrReplay.unitPicKeyFor("fencer"), "fencer");
   assert.equal(ZkrReplay.unitPicKeyFor(undefined), undefined);
 });
+
+test("POS and PROJ recover large jumps in both directions across the map", async () => {
+  const snap = syntheticSnapshot();
+  snap.meta.mapW = 65535;
+  snap.meta.mapH = 32767.5;
+  const q = [0, 32767, 65535, 0, 65535, 32767, 1, 65534];
+  const samples = q.map((x, i) => ({ frame: 6 * (1 + i), x, z: (65535 - x) / 2, y: 0 }));
+  snap.units.get(1)!.samples = samples.map((s) => ({ ...s, hp: 255, build: 255 }));
+  snap.projectiles.get(100)!.samples = samples;
+  const a = await ZkrReplay.parse(buildZkrFromResim(snap));
+  const u = a.pos.units[0].samples, p = a.proj.paths[0].samples;
+  const unpack = (v: Float32Array) => Array.from(v, (x) => Math.round(x * 65535));
+  assert.deepEqual(unpack(u.x), q);
+  assert.deepEqual(unpack(u.y), q.map((x) => 65535 - x));
+  assert.deepEqual(unpack(p.x).slice(1), q);
+  assert.deepEqual(unpack(p.z).slice(1), q.map((x) => 65535 - x));
+});
