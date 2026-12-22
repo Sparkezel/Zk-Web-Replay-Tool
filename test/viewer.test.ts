@@ -1207,10 +1207,12 @@ test("wreck movement rows: falling aircraft wrecks leave a position trail", asyn
     "x/y track the resting spot (zone clustering sees where it settled)");
   assert.equal(w.pts.length, 3, "all three rows land in the trail");
   assert.ok(w.posAt, "a moving wreck gets a time lookup");
+  const start = w.posAt(30);
+  assert.ok(Math.abs(start.x - 3072 / 16384) < 1e-4, "at the first row: death spot");
   const early = w.posAt(30.5);
-  assert.ok(Math.abs(early.x - 3072 / 16384) < 1e-4, "before the first move row: death spot");
+  assert.ok(Math.abs(early.x - 3536 / 16384) < 1e-4, "falling: half way to the second row");
   const mid = w.posAt(31.5);
-  assert.ok(Math.abs(mid.x - 4000 / 16384) < 1e-4, "mid-fall: the second row");
+  assert.ok(Math.abs(mid.x - 4100 / 16384) < 1e-4, "mid-fall: half way to the third row");
   const late = w.posAt(100);
   assert.ok(Math.abs(late.x - 4200 / 16384) < 1e-4, "at rest: the final row");
   assert.ok(Math.abs(w.gone - 50) < 1e-6, "the reclaim still ends the wreck");

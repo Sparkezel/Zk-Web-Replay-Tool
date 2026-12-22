@@ -1035,6 +1035,8 @@ function buildArtifactModel(artifact){
     ENGAGE_TTL:m.ENGAGE_TTL||1.2,
     unitById:unitById,
     wrecks:wrecks,
+    /* draw order: valuable wrecks paint over the specks around them */
+    wreckDraw:wrecks.slice().sort(function(a,b){return (a.metal||0)-(b.metal||0);}),
     unitStats:losses,
     killStats:killStats,
     /* per-team damage dealt (DMG section) and the full team-stat record:
@@ -1267,16 +1269,27 @@ function draw(model,tm){profSeg("backdrop");
   // at half transparency to keep the field uncluttered;
   // (synthetic fallback models carry empty wreck lists)
   if(wrecksOn){
+    /* the radius follows the wreck's metal (ZkrReplay.wreckDotRadius, CSS
+       px) and holds that on-screen size until the view passes 0.08 CSS px
+       per elmo; past it the dots grow with the zoom. Dots above the
+       minimum size get a dark rim so they read on grey maps. */
+    var wkMin=ZkrReplay.wreckDotRadius(0);
+    var wkScale=Math.max(1,pxPerElmo*VIEW.z/DPR/0.08)*DPR/VIEW.z;
     cx.fillStyle="#ff44ff";
+    cx.strokeStyle="#000";
+    cx.lineWidth=DPR/VIEW.z;
     cx.globalAlpha=.5;
-    (model.wrecks||[]).forEach(function(w){
+    (model.wreckDraw||model.wrecks||[]).forEach(function(w){
       if(!(tm>=w.born&&(w.gone<0||tm<w.gone)))return;
       /* falling aircraft wrecks carry a short position trail; the dot
          follows it until the feature settles (static wrecks: plain x/y) */
       var p=w.posAt?w.posAt(tm):w;
-      cx.beginPath();cx.arc(p.x*W,p.y*H,2.2,0,7);cx.fill();
+      var wr=ZkrReplay.wreckDotRadius(w.metal);
+      cx.beginPath();cx.arc(p.x*W,p.y*H,wr*wkScale,0,7);cx.fill();
+      if(wr>wkMin)cx.stroke();
     });
     cx.globalAlpha=1;
+    cx.lineWidth=1;
   }
   // ground napalm (Firewalker shells, Inferno warheads): overlapping
   // orange patches at 0.3 opacity over the area-damage duration, radius
