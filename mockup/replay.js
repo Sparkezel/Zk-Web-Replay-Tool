@@ -602,10 +602,32 @@
           fl[k] = 0;
         }      }
       p.units.push({ unitID, defID, firstFrame,
-        samples: { n, t, x, y, hp, bd, fl, sh, v3: version >= 3 } });
+        samples: compactTrack({ n, t, x, y, hp, bd, fl, sh, v3: version >= 3 }) });
       if (frame > p.maxFrame) p.maxFrame = frame;
     }
     return p;
+  }
+
+  /* A unit that stands still repeats one sample every probe. trackAt
+     interpolates between samples, so the first and last sample of such a
+     run draw the same as the whole run: the ones between are dropped to
+     keep long replays small in memory. */
+  function compactTrack(s) {
+    const { n, t, x, y, hp, bd, fl, sh } = s;
+    let m = 0, inRun = false;
+    for (let k = 0; k < n; k++) {
+      const same = k > 0 && x[k] === x[k - 1] && y[k] === y[k - 1] && hp[k] === hp[k - 1] &&
+        bd[k] === bd[k - 1] && fl[k] === fl[k - 1] && sh[k] === sh[k - 1];
+      /* third or later sample of a run: only its end moves */
+      if (same && inRun) { t[m - 1] = t[k]; continue; }
+      inRun = same;
+      t[m] = t[k]; x[m] = x[k]; y[m] = y[k];
+      hp[m] = hp[k]; bd[m] = bd[k]; fl[m] = fl[k]; sh[m] = sh[k];
+      m++;
+    }
+    if (m === n) return s;
+    return { n: m, t: t.slice(0, m), x: x.slice(0, m), y: y.slice(0, m),
+      hp: hp.slice(0, m), bd: bd.slice(0, m), fl: fl.slice(0, m), sh: sh.slice(0, m), v3: s.v3 };
   }
 
   function decodeEvnt(dv, u8) {
