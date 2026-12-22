@@ -301,6 +301,29 @@ test("page renders a packed artifact: play + seek survive, units are drawn", asy
   assert.match(String(byId("infoDur").textContent), /minutes/, "battle-result duration follows the loaded model");
 });
 
+test("player cursors snap on a short backward seek instead of overshooting", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "zkr-page-cur-"));
+  await import("../mockup/replay.js");
+  const g = globalThis as any;
+  // hold on to this page's load, so that it has finished before the test uses the model or ends
+  const parse = g.ZkrReplay.parse;
+  let loaded: Promise<unknown> | undefined;
+  g.ZkrReplay.parse = (bytes: Uint8Array) => (loaded = parse(bytes));
+  const { byId } = await runPage(buildArtifact(dir));
+  g.ZkrReplay.parse = parse;
+  await loaded;
+  await new Promise((r) => setTimeout(r, 0));
+  byId("cursors").checked = true;
+  g.MODEL._cursorPts = { 0: [{ t: 0, x: 0.1, y: 0.1 }, { t: 15, x: 0.2, y: 0.2 }, { t: 20, x: 0.8, y: 0.8 }] };
+  const tl = byId("timeline");
+  for (const t of [19, 20, 19.5]) {
+    tl.value = t;
+    (tl.oninput as (e: unknown) => void).call(tl, { target: { value: t } });
+  }
+  const st = g.MODEL._cursorState[0];
+  assert.deepEqual([st.x, st.y], [0.2, 0.2], "half a second back: the cursor sits on the click that is current there");
+});
+
 test("page falls back to the synthetic preview when the artifact fetch fails", async () => {
   const { byId, state } = await runPage(null);
   assert.match(byId("chip").textContent, /synthetic/, "no-artifact run must show the synthetic preview");

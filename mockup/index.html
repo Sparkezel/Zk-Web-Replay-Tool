@@ -1720,7 +1720,9 @@ function draw(model,tm){profSeg("backdrop");
       if(age>CUR_STALE)continue;
       window.CURSOR_N++;
       var st=model._cursorState[cteam]||(model._cursorState[cteam]={x:cur.x,y:cur.y,t:tm});
-      if(Math.abs(tm-st.t)>1.5){st.x=cur.x;st.y=cur.y;st.t=tm;} /* seek: snap */
+      /* seek: snap. Going back at all is a seek - the easing below
+         only converges for forward time */
+      if(tm<st.t||tm-st.t>1.5){st.x=cur.x;st.y=cur.y;st.t=tm;}
       else{
         var k=1-Math.exp(-(tm-st.t)*CUR_EASE);
         st.x+=(cur.x-st.x)*k;st.y+=(cur.y-st.y)*k;st.t=tm;
