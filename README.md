@@ -49,3 +49,7 @@ https://sparkezel.github.io/Zk-Web-Replay-Tool/
   unit tracks (cheap-parse artifact without engine resim).
 - Endgame state (`gameover` rows in `EVNT`) drives the victory overlay and
   the timeline length.
+
+## Credits
+
+Everyone this project builds on: [`CREDITS.md`](CREDITS.md)
