@@ -1775,7 +1775,13 @@
           let lo = 0, hi = w.pts.length - 1;
           if (tm < w.pts[0][0]) return { x: w.pts[0][1], y: w.pts[0][2] };
           while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (w.pts[mid][0] <= tm) lo = mid; else hi = mid - 1; }
-          return { x: w.pts[lo][1], y: w.pts[lo][2] };
+          const a = w.pts[lo], b = w.pts[lo + 1];
+          if (!b) return { x: a[1], y: a[2] };
+          /* a row means the wreck moved since the previous poll: glide
+             over that last poll interval, rest before it */
+          const from = Math.max(a[0], b[0] - WRECK_POLL_SEC);
+          const f = tm <= from ? 0 : (tm - from) / (b[0] - from);
+          return { x: a[1] + (b[1] - a[1]) * f, y: a[2] + (b[2] - a[2]) * f };
         };
       }
     }
@@ -3029,6 +3035,17 @@
     return rows[cand];
   }
 
+  /* the recorder polls wreck features once a second */
+  const WRECK_POLL_SEC = 1;
+
+  /** Wreck dot radius in CSS px at fit zoom: grows with the reclaimable
+   *  metal (log scale), so a commander corpse reads as a circle while a
+   *  raider's wreck stays a speck. */
+  function wreckDotRadius(metal) {
+    if (!(metal > 0)) return 2.2;
+    return Math.max(2.2, Math.min(7, 2.2 + Math.log2(metal / 40)));
+  }
+
   /** Sample a unit track at time tm — coordinate + hp + build + cloak state
    *  interpolated between probes. Track points are {t, x, y} with y the map
    *  z-axis; hp/bd/ck step at the segment mid-point. */
@@ -3306,5 +3323,6 @@
     FPS, PROJ_CLASS_NAME, EVNT_KIND_NAME, STARTBOX_FADE_SEC,
     MORPH_PAIR_WINDOW_SEC,
     engAt, stockAt, dmgAt, ecoAt, armyAt, armyBarAt, armyClassOf, unitValueClass, ECO_FIELDS,
+    wreckDotRadius,
   };
 })(typeof window !== "undefined" ? window : globalThis);
