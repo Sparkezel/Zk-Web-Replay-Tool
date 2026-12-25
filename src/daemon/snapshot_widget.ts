@@ -1037,7 +1037,7 @@ function widget:GameFrame(frame)
     local uid = units[i]
     if excludedUnitIDs[uid] ~= true then
       local x, y, z = Spring.GetUnitPosition(uid)
-      local hp, maxHp = Spring.GetUnitHealth(uid)
+      local hp, maxHp, paralyze = Spring.GetUnitHealth(uid)
       local build = select(5, Spring.GetUnitHealth(uid))
       -- cloak bits: 1 = unit cloaked right now (own/personal/ally-field), the
       -- viewer draws a cyan dot under it; 2 = THIS unit's area-cloak field is
@@ -1078,10 +1078,16 @@ function widget:GameFrame(frame)
       -- build-up is ignored by design - the effect only reads at 100%).
       -- GetUnitIsStunned returns (stunned or beingBuilt, stunned, beingBuilt):
       -- the SECOND value is the paralysis alone, so nanoframes stay clear.
-      -- Hidden units are skipped: Zero-K scripts paralyze a popped Claw mine
-      -- and a launched silo missile while they wait unseen to be removed
+      -- The engine also sets it on every unit a transport carries (Charon,
+      -- Hercules), so the paralysis damage must have reached the unit's max
+      -- health as well, like Zero-K's own health bars check (modrules
+      -- paralyzeOnMaxHealth). Hidden units are skipped: Zero-K scripts
+      -- paralyze a popped Claw mine and a launched silo missile while they
+      -- wait unseen to be removed
       local stunned = select(2, Spring.GetUnitIsStunned(uid))
-      if stunned == true and not hidden then bits = bits + 4 end
+      if stunned == true and not hidden and maxHp ~= nil and (paralyze or 0) >= maxHp then
+        bits = bits + 4
+      end
       if meta == nil or meta.bits ~= bits or meta.slq ~= slq then
         -- state semantics need no "all zero" baseline row: the decode treats
         -- everything before the first event as healthy; but a transition BACK
