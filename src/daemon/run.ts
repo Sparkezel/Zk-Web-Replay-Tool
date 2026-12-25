@@ -53,6 +53,11 @@ export interface RunResult {
   phase: string;
   /** the run was stopped by stopAfterFrame (truncated test run) */
   stoppedEarly: boolean;
+  /** the engine played the demo to its last packet ("End of demo reached").
+   *  A game that was left before it was decided has no game over after
+   *  that; the engine keeps simulating and never exits on its own, so the
+   *  run is stopped there */
+  demoEnded: boolean;
   /** the engine's local demo server could not bind its recorded port —
    *  an interactive Spring session (a live game) holds it; the demo binds
    *  the port baked into the recording, no setting can change it */
@@ -89,6 +94,7 @@ export function runHeadlessCapture(opts: RunOptions): Promise<RunResult> {
   let zkrLines = 0;
   let timedOut = false;
   let gameOverAt = 0;
+  let demoEnded = false;
   let warnedGameOver = false;
   let simStartedAt = 0;
   let simFrame = 0;
@@ -175,6 +181,9 @@ export function runHeadlessCapture(opts: RunOptions): Promise<RunResult> {
       const lines = stdoutBuf.split(/\r?\n/);
       stdoutBuf = lines.pop() ?? "";
       for (const line of lines) {
+        // frames the engine simulates past the end of an undecided demo are
+        // not part of the game
+        if (demoEnded && gameOverAt === 0) break;
         rawLines++;
         // ZKR lines are folded into the snapshot/artifact; persist only engine
         // chatter so this debug log stays small even for 100k-line sims
@@ -199,6 +208,16 @@ export function runHeadlessCapture(opts: RunOptions): Promise<RunResult> {
         if (snapshot.gameOvers.length > 0) {
           advance("over");
           if (gameOverAt === 0) gameOverAt = Date.now();
+        }
+        // the replay server's own message (MsgStrings.h DemoEnd), logged by
+        // the client after the last recorded frame. After a game over the
+        // grace period above still ends the run
+        if (!demoEnded && !res.isZkr && /^(\[[^\]]*\])*\s*End of demo reached$/.test(line)) {
+          demoEnded = true;
+          if (gameOverAt === 0) {
+            log.info(`end of demo reached without a game over (frame ${simFrame}); stopping engine (pid ${proc.pid})`);
+            proc.kill("SIGKILL");
+          }
         }
       }
     });
@@ -243,7 +262,7 @@ export function runHeadlessCapture(opts: RunOptions): Promise<RunResult> {
       if (zkrLines === 0 && rawOutput.length > 0) {
         log.warn(`no ZKR frames captured; last engine output:\n${rawOutput.slice(-5).join("\n")}`);
       }
-      resolve({ code, timedOut, snapshot, rawLines, zkrLines, simFrame, phase, stoppedEarly, bindFailure });
+      resolve({ code, timedOut, snapshot, rawLines, zkrLines, simFrame, phase, stoppedEarly, demoEnded, bindFailure });
     });
   });
 }
