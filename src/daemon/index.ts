@@ -133,7 +133,13 @@ export async function resimBattle(job: ResimJob, log: Logger = consoleLogger): P
       log.info(`resim reached frame=${run.simFrame} phase=${run.phase}${run.stoppedEarly ? " (truncated test run)" : ""}`);
       // Definitions and malformed lines also count as ZKR output. Only replace
       // a replay with playable tracks. A deliberate stop or post-game kill is OK.
-      const finished = (run.code === 0 && !run.timedOut) || run.stoppedEarly || run.snapshot.gameOvers.length > 0;
+      // So is a demo played to its last packet without a game over (a game that
+      // was left before it was decided, or a demo that was never finalized):
+      // the engine does not exit after it. A finalized demo with bytes missing
+      // is a damaged file and does not count.
+      const playedOut = run.demoEnded && (demo.header.demoStreamSize === 0 || demo.complete);
+      const finished = (run.code === 0 && !run.timedOut) || run.stoppedEarly ||
+        run.snapshot.gameOvers.length > 0 || playedOut;
       if (finished && [...run.snapshot.units.values()].some(u => u.samples.length > 0)) {
         snap = run.snapshot;
       } else {

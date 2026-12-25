@@ -43,4 +43,14 @@ test("a failed or empty capture keeps an existing replay", { skip: process.platf
     assert.equal(result.resimulated, true);
     assert.ok(readZkr(readFileSync(result.artifactPath)).some(s => s.id === SECTION.POS));
   }
+  // A game left before it was decided has no game over: the engine plays it
+  // to the last packet, says so, and keeps running. What it simulates after
+  // that is not recorded.
+  writeFileSync(path.join(dir, "spring-headless"), "#!/bin/sh\n" +
+    [meta, pos, "[t=00:00:01.000000][f=0000006] End of demo reached", 'ZKR {"t":"pos","f":12,"p":[[9,2,3,1,1]]}']
+      .map(line => `echo '${line}'\n`).join("") + "exec sleep 30\n", { mode: 0o755 });
+  const cut = await resimBattle({ ...job, timeoutSec: 3 }, log);
+  assert.equal(cut.resimulated, true);
+  assert.equal(cut.zkrLines, 2);
+  assert.ok(readZkr(readFileSync(cut.artifactPath)).some(s => s.id === SECTION.POS));
 });
