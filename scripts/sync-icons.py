@@ -123,6 +123,12 @@ def main() -> None:
         unitpic = find_file(game_dir / "unitpics", f"{resolution}.png")
         if png and png.exists():
             shutil.copyfile(png, target)
+            # a few game icons are saved without compression (66 KB for
+            # 128x128): one larger than its raw 8-bit pixels is re-encoded
+            with Image.open(png) as im:
+                raw_size = im.width * im.height * len(im.mode)
+                if im.mode in ("RGB", "RGBA") and png.stat().st_size > raw_size:
+                    im.save(target, optimize=True)
             used.append(f"{icon_type}.png" + (" (alias)" if resolution != icon_type else ""))
         elif dds and dds.exists():
             flip = getattr(getattr(Image, "Transpose", Image), "FLIP_TOP_BOTTOM")
